@@ -35,7 +35,7 @@ export function setPin(storage: Nt['storage'], id: string, value: Q | undefined)
 }
 
 export function markDone(host: Pick<Nt, 'apply'>, t: Item, day: string) {
-  const done = t.status !== 'done';
+  const done = t.status !== 'done' && t.done_at == null;
   const occurrence = done && t.due?.repeat ? {
     due: t.due.date, completions: t.completions?.count ?? 0,
   } : undefined;

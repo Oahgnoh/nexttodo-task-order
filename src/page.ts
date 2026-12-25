@@ -1,5 +1,5 @@
-import { assign, group, isCollapsed, localDay, type Item, type Q } from './model';
-import { localize, problem, quadrantNames, tr } from './shared';
+import { assign, group, isCollapsed, isDone, localDay, type Item, type Q } from './model';
+import { localize, navigateChoices, problem, quadrantNames, tr } from './shared';
 import { keyFor, markDone, paths, readBoard, setPin } from './store';
 import { addLabel, allFolders, clearDueCache, doneLabel, paint, resetLabel,
   rootName, rulesLabel, sortNames, type Board, type View } from './view';
@@ -22,10 +22,35 @@ type Reveal = { id: string };
 let undo: (() => Promise<Reveal | void>) | undefined;
 let messageTimer: number;
 
+// Renders replace the board. Keep the same control focused, never the next task's checkbox.
+function focusTarget() {
+  const el = document.activeElement;
+  if (!(el instanceof HTMLButtonElement) || !root.contains(el)) return;
+  const { act, range, q } = el.dataset;
+  if (!act) return;
+  const row = el.closest<HTMLElement>('.row');
+  const panel = el.closest<HTMLElement>('.panel,.tray');
+  const control = `[data-act="${act}"]`;
+  if (row) {
+    const id = CSS.escape(row.dataset.id!);
+    return `.row[data-id="${id}"] ${control}`;
+  }
+  if (panel) return `[data-q="${panel.dataset.q}"]:is(.panel,.tray) ${control}`;
+  if (range) return `[data-range="${range}"]`;
+  if (q) return `.tile[data-q="${q}"]`;
+  return `.controls ${control},.chips ${control}`;
+}
+
 function draw() {
   if (!board || dragging) return;
+  const target = focusTarget();
   localize();
   paint(root, board, view);
+  if (target) {
+    const next = root.querySelector<HTMLElement>(target) ?? root.querySelector<HTMLElement>('.tile[aria-pressed=true]')
+      ?? root.querySelector<HTMLElement>('.ranges [aria-pressed=true]');
+    next?.focus({ preventScroll:true });
+  }
 }
 
 // Coalesce echoes of our writes and remote changes. Never mutate tasks or storage on data events.
@@ -64,21 +89,32 @@ function dismiss() {
   feedback.hidden = true;
   undo = undefined;
 }
-function message(text: string, revert: () => Promise<Reveal | void>) {
+function expireMessage() {
+  clearTimeout(messageTimer);
+  if (!feedback.hidden && !feedback.matches(':hover,:focus-within')) messageTimer = window.setTimeout(dismiss, 7000);
+}
+feedback.addEventListener('pointerenter', () => clearTimeout(messageTimer));
+feedback.addEventListener('pointerleave', expireMessage);
+feedback.addEventListener('focusin', () => clearTimeout(messageTimer));
+feedback.addEventListener('focusout', () => queueMicrotask(expireMessage));
+function message(text: string, revert: () => Promise<Reveal | void>, actionLabel = tr('撤销', 'Undo')) {
   dismiss();
   undo = revert;
+  const copy = document.createElement('span');
+  copy.textContent = text;
   const action = document.createElement('button');
-  action.textContent = tr('撤销', 'Undo');
-  feedback.replaceChildren(text, action);
+  action.textContent = actionLabel;
+  feedback.replaceChildren(copy, action);
   feedback.hidden = false;
-  messageTimer = window.setTimeout(dismiss, 6000);
+  expireMessage();
 }
 async function run(fn: () => Promise<void>) {
   if (busy) return;
   busy = true;
+  const pending = window.setTimeout(() => root.setAttribute('aria-busy','true'), 250);
   try { await fn(); }
   catch (error) { await nt.ui.toast(problem(error)); await refresh(); }
-  finally { busy = false; }
+  finally { clearTimeout(pending); root.setAttribute('aria-busy','false'); busy = false; }
 }
 feedback.addEventListener('click', e => {
   if (!(e.target as Element).closest('button') || !undo || busy) return;
@@ -87,7 +123,7 @@ feedback.addEventListener('click', e => {
   void run(async () => {
     const result = await action();
     await refresh();
-    if (result) revealItem(result.id);
+    if (result && !revealItem(result.id)) await nt.ui.toast(tr('当前视图中没有此事项。','This task is not in the current view.'));
   });
 });
 
@@ -118,29 +154,34 @@ function placement(id: string): { item: Item; q: Q } | undefined {
 function revealItem(id: string): boolean {
   const found = placement(id);
   if (!found || !board) return false;
-  reveal(found.q);
   const { groups } = group(board.data, board.pinned, { ...view.filter, ...board.rules }, localDay());
   const index = groups[found.q].findIndex(item => item.id === id);
-  const selection = view.narrow ? view.active : view.focus;
-  if (index >= 0 && isCollapsed(index, found.q, selection)) view.expanded.add(found.q);
-  draw();
   if (index < 0) return false;
-  const row = [...root.querySelectorAll<HTMLElement>('.row')].find(node => node.dataset.id === id);
+  reveal(found.q);
+  const selection = view.narrow ? view.active : view.focus;
+  if (isCollapsed(index, found.q, selection)) view.expanded.add(found.q);
+  draw();
+  const row = root.querySelector<HTMLElement>(`.row[data-id="${CSS.escape(id)}"]`);
   if (row) {
     row.classList.add('targeted');
-    if (typeof row.scrollIntoView === 'function') row.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    const rect = row.getBoundingClientRect();
+    const top = row.closest('.board') ? root.querySelector('.tiles')?.getBoundingClientRect().bottom ?? 0 : 0;
+    if (rect.top < top || rect.bottom > innerHeight - 80) {
+      row.scrollIntoView({block:'center',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth'});
+    }
     window.setTimeout(() => row.isConnected && row.classList.remove('targeted'), 1400);
   }
   return !!row;
 }
 async function move(t: Item, q: Q | undefined) {
-  if (!board || t.status === 'done') return;
+  if (!board || isDone(t)) return;
   const old = board.pinned.get(t.id);
   if (old === q) return;
   await setPin(nt.storage, t.id, q);
   await refresh();
   const current = placement(t.id);
   if (!current) return;
+  if (board.pinned.get(t.id) !== q) return nt.ui.toast(tr('分类已变更，请核对当前位置。','Placement changed. Check the current quadrant.'));
   const visible = revealItem(t.id);
   const name = quadrantNames()[current.q];
   const text = q === undefined ? tr(`已恢复自动分类 · ${name}`, `Automatic · ${name}`) : tr(`已移至「${name}」`, `Moved to ${name}`);
@@ -153,8 +194,8 @@ async function move(t: Item, q: Q | undefined) {
 async function complete(t: Item) {
   const day = localDay();
   if (t.status === 'waiting' && !await nt.ui.confirm(tr('事项还在等待中，仍要完成吗？', 'This task is still waiting. Complete it anyway?'))) return;
-  if (t.due?.repeat && t.status === 'done') return nt.ui.open(t.id);
-  const finishing = t.status !== 'done';
+  if (t.due?.repeat && isDone(t)) return nt.ui.open(t.id);
+  const finishing = !isDone(t);
   if (finishing && t.due?.repeat && t.completions?.last === day &&
       !await nt.ui.confirm(tr('今天已完成过这个重复事项，继续完成下一次吗？', 'Already completed today. Complete the next occurrence?'))) return;
   let task = t;
@@ -167,7 +208,10 @@ async function complete(t: Item) {
     task = live;
   }
   dismiss();
-  await markDone(nt, task, day);
+  const row = root.querySelector<HTMLElement>(`.row[data-id="${CSS.escape(t.id)}"]`);
+  row?.setAttribute('aria-busy','true');
+  try { await markDone(nt, task, day); }
+  finally { row?.removeAttribute('aria-busy'); }
   await refresh();
   const after = board?.data.tasks.find(it => it.id === t.id);
   if (t.due?.repeat) {
@@ -179,16 +223,16 @@ async function complete(t: Item) {
     await nt.ui.toast(tr('已完成本次，可在事项详情中撤销。', 'Occurrence done. Undo in task details.'));
     return;
   }
-  if (!after || (after.status === 'done') !== finishing) return;
+  if (!after || isDone(after) !== finishing) return nt.ui.toast(tr('未确认事项状态，请刷新后核对。','Could not confirm the change. Check the task again.'));
   if (finishing) void nt.ui.sound('done').catch(() => {});
   if (!finishing) revealItem(t.id);
-  message(finishing ? tr('已完成 1 项', 'Task completed') : tr('已恢复待办', 'Reopened'), async () => {
+  message(`${finishing ? tr('已完成', 'Completed') : tr('已恢复待办', 'Reopened')} · ${t.title}`, async () => {
     const live = (await nt.data()).tasks.find(it => it.id === t.id);
-    if (!live || live.updated_at !== after.updated_at || live.status !== after.status || live.due?.repeat) {
+    if (!live || live.updated_at !== after.updated_at || live.status !== after.status || isDone(live) !== finishing || live.due?.repeat) {
       return nt.ui.toast(tr('事项已更改，未撤销。', 'Task changed. Nothing undone.'));
     }
     await markDone(nt, live, localDay());
-    return { id: t.id };
+    if (finishing || view.filter.done) return { id: t.id };
   });
 }
 
@@ -196,15 +240,22 @@ async function add(q: Q | undefined) {
   const { folder, range, starOnly } = view.filter;
   const result = await nt.ui.dialog('add', { title: addLabel(), args: {
     q: q ?? (view.narrow ? view.active : view.focus ?? -1), folder: folder && folder !== 'root' ? folder : null,
-    date: range === 'today' || range === 'week' ? localDay() : '', starred: starOnly,
+    date: range === 'today' || range === 'week' ? localDay() : '', starred: starOnly, rules:board?.rules ?? null,
   } });
   if (!result || typeof result !== 'object' || Array.isArray(result)) return;
   dismiss();
   await refresh();
   const t = board?.data.tasks.find(it => it.id === result.id);
-  if (t && board) {
-    if (!revealItem(t.id)) await nt.ui.toast(tr('已添加，当前筛选下不可见。', 'Added outside the current filter.'));
+  if (t && board && !revealItem(t.id)) {
+    message(tr('已添加，当前筛选下不可见。','Added outside the current filter.'), async () => {
+      resetFilters();
+      return {id:t.id};
+    },tr('清除筛选并查看','Clear filters and show'));
   }
+}
+
+function resetFilters() {
+  Object.assign(view.filter, { range: 'all', folder: '', starOnly: false });
 }
 
 type Choice = {value: string; label: string};
@@ -238,7 +289,7 @@ async function menu(at: HTMLElement, which: string) {
     if (value === 'new' || value === 'star' || value === 'due') f.sort = value;
   } else if (which === 'starOnly' || which === 'done') f[which] = !f[which];
   else if (which === 'compact') view.compact = !view.compact;
-  else if (which === 'reset') Object.assign(f, { range: 'all', folder: '', starOnly: false });
+  else if (which === 'reset') resetFilters();
   draw();
 }
 
@@ -265,10 +316,30 @@ async function click(b: HTMLElement) {
   }
   switch (act) {
     case 'range': view.filter.range = range as View['filter']['range']; break;
+    case 'clear-star': view.filter.starOnly = false; break;
+    case 'clear-folder': view.filter.folder = ''; break;
     case 'inbox': view.inbox = !view.inbox; break;
     case 'zoom': zoom(view.focus === null ? q! : null); break;
-    case 'tile': view.active = q!; break;
-    case 'more': view.expanded.add(q!); break;
+    case 'tile': {
+      if (view.active === q) return;
+      view.active = q!;
+      const scrolled = root.querySelector('.board')!.getBoundingClientRect().top < (b.parentElement?.getBoundingClientRect().bottom ?? 0);
+      draw();
+      if (scrolled) root.querySelector('.board')?.scrollIntoView({ block:'start' });
+      return;
+    }
+    case 'more': {
+      const visible = b.parentElement!.querySelectorAll('.row').length;
+      const closing = view.expanded.delete(q!);
+      if (!closing) view.expanded.add(q!);
+      draw();
+      const list = root.querySelector(`[data-q="${q}"] .stack`);
+      if (closing) list?.querySelector('.more')?.scrollIntoView({block:'nearest'});
+      else if (document.activeElement?.matches('.more:focus-visible')) {
+        list?.querySelectorAll<HTMLElement>('.row-main')[visible]?.focus();
+      }
+      return;
+    }
     case 'add': return add(q);
     case 'reset': case 'options': case 'folder': case 'sort': case 'done': return menu(b, act);
   }
@@ -277,6 +348,19 @@ async function click(b: HTMLElement) {
 root.addEventListener('click', e => {
   const b = (e.target as Element).closest<HTMLElement>('[data-act]');
   if (b && !dragging) void run(() => click(b));
+});
+
+document.addEventListener('keydown', e => {
+  if (busy || dragging || e.defaultPrevented || e.isComposing || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+  if (e.key === 'Escape' && (view.inbox || view.focus !== null)) {
+    e.preventDefault();
+    if (view.inbox) view.inbox = false;
+    else zoom(null);
+    draw();
+    return;
+  }
+  if (!(e.target instanceof HTMLButtonElement)) return;
+  if (e.target.matches('.tile,[data-range]')) navigateChoices(e,e.target,e.target.matches('.tile') ? 2 : undefined);
 });
 
 const dropZone = (e: DragEvent) => (e.target as Element).closest<HTMLElement>('.panel,.tray,.tray-btn');
@@ -306,6 +390,7 @@ root.addEventListener('drop', e => {
   const target = dropZone(e);
   if (!dragging || !target) return;
   e.preventDefault();
+  if (target.querySelector('.dragging')) { endDrag(); draw(); return; }
   const item = board?.data.tasks.find(t => t.id === dragging);
   const q = Number(target.dataset.q ?? 4) as Q;
   endDrag();

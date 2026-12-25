@@ -35,6 +35,12 @@ test('ordinary tasks change only done; repeats specify the exact displayed occur
     [{op:'task.update',id:'r',done:true,today:'2026-12-31',occurrence:{due:'2026-12-30',completions:3}}]]);
 });
 
+test('a row with a completion timestamp reopens even before the status field catches up', async () => {
+  const ops = [], host = {apply:async value => ops.push(...value)};
+  await markDone(host,{id:'a',status:'ready',done_at:Date.now()},'2026-12-26');
+  assert.deepEqual(ops,[{op:'task.update',id:'a',done:false}]);
+});
+
 test('folder menu respects hidden ancestors and tolerates partial scopes', () => {
   const folders=[{id:'hidden',name:'x',plugin:{access:'hidden'}},{id:'nested',name:'y',parent_id:'hidden'},
     {id:'root1',name:'work',parent_id:'unavailable'},{id:'child',name:'design',parent_id:'root1'}];

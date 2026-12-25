@@ -37,7 +37,7 @@ function mock() {
   };
   window.nt = {
     context:{language:'zh',layout:'wide',theme:{dark:false},place:location.href.includes('index.html')?'page':'dialog',
-      args:{q:1,folder:'f1',date:date(0),starred:true}},
+      args:{q:1,folder:'f1',date:date(0),starred:true,rules:{days:3,undatedInbox:false}}},
     on:(name,fn)=>{handlers[name]=fn;return ()=>{};}, id:()=> 'new-task',
     data:async()=>structuredClone(state),
     apply:async ops=>{
@@ -115,6 +115,12 @@ async function load(name,selector){
 async function click(selector){
   await evaluate(`document.querySelector(${JSON.stringify(selector)}).click()`);await settle();
 }
+async function keyboard(selector,key) {
+  await evaluate(`(() => {
+    const el=document.querySelector(${JSON.stringify(selector)});el.focus();
+    el.dispatchEvent(new KeyboardEvent('keydown',{key:${JSON.stringify(key)},bubbles:true,cancelable:true}));
+  })()`);await settle();
+}
 async function screenshot(name){
   const {data}=await call('Page.captureScreenshot',{format:'png'});
   writeFileSync(path.join(tmp,name+'.png'),Buffer.from(data,'base64'));
@@ -179,7 +185,7 @@ async function verify(){
   assert.equal(await evaluate('document.querySelector(".progress strong").textContent'),'3/13');
   assert.equal(await evaluate('document.querySelectorAll(".panel .row").length'),10);
   assert.equal(await evaluate('log.writes.length+log.ops.length'),0);
-  for(const [w,h,scale,shot] of [[1150,656,2,'desktop'],[950,740],[768,700],[430,820],[390,616,2,'mobile'],[320,650]]){
+  for(const [w,h,scale,shot] of [[1150,596,2,'desktop'],[950,740],[768,700],[430,820],[390,550,2,'mobile'],[320,650]]){
     await size(w,h,scale);
     assert.equal(await evaluate('document.querySelectorAll(".panel").length'),w>760?4:1);
     assert.equal(await evaluate('document.querySelectorAll(".tile").length'),w>760?0:4);
@@ -191,6 +197,21 @@ async function verify(){
     assert.equal(await evaluate(`document.querySelector('[data-q="2"] .title').firstChild.textContent`),'尽快协调');
     await checkLayout(w);if(shot)await screenshot(shot);
   }
+  await keyboard('.ranges [aria-pressed=true]','ArrowRight');
+  assert.equal(await evaluate('document.activeElement.dataset.range'),'today');
+  await evaluate('fire("data")');await settle();
+  assert.equal(await evaluate('document.activeElement.dataset.range'),'today');
+  await keyboard('.ranges [aria-pressed=true]','Home');
+  await keyboard('.tile[aria-pressed=true]','ArrowDown');
+  assert.equal(await evaluate('document.activeElement.dataset.q'),'2');
+  await keyboard('.tile[aria-pressed=true]','Home');
+  await evaluate(`log.choose.push('folder','f1','starOnly')`);await click('.tune');await click('.tune');
+  assert.equal(await evaluate('document.querySelectorAll(".chip").length'),2);
+  await click('.clear-star');
+  assert.deepEqual(await evaluate(`[...document.querySelectorAll('.row')].map(el=>el.dataset.id)`),['t0']);
+  assert.equal(await evaluate('document.querySelector(".clear-folder span").textContent'),'设计项目');
+  await click('.clear-folder');
+  assert.equal(await evaluate('document.querySelectorAll(".row").length'),3);
   await evaluate(`nt.context.language='en';fire('context')`);await settle();
   assert.equal(await evaluate('document.querySelector(".top").textContent.includes("Task Order")'),false);
   assert.equal(await evaluate(`document.querySelector('.tile[data-q="2"] .title').firstChild.textContent`),'Coordinate');
@@ -202,27 +223,40 @@ async function verify(){
   await click('.top .primary');
   const [dialog,options]=await evaluate('log.dialogs.at(-1)');
   assert.equal(dialog,'add');assert.equal(options.args.q,2);
+  assert.deepEqual(options.args.rules,{days:1,undatedInbox:true});
   await evaluate('log.choose.push("0")');await click('.move');assert.equal(await evaluate('memory.get("q:t6")'),0);
   assert.equal(await evaluate('log.options.find(option=>option.value==="2").label'),'尽快协调');
   await click('#feedback button');assert.equal(await evaluate('memory.has("q:t6")'),false);
   await size(1140,780);
+  await evaluate(`{const row=document.querySelector('.row'),target=row.closest('.panel'),dt=new DataTransfer();
+    for(const [el,type] of [[row,'dragstart'],[target,'drop']])el.dispatchEvent(new DragEvent(type,{bubbles:true,cancelable:true,dataTransfer:dt}));}`);await settle();
+  assert.equal(await evaluate('memory.has("q:t0")'),false);
   await evaluate(`{const src=document.querySelector('.row'),target=document.querySelectorAll('.panel')[2],dataTransfer=new DataTransfer();for(const [el,event] of [[src,'dragstart'],[target,'dragover'],[target,'drop']])el.dispatchEvent(new DragEvent(event,{bubbles:true,cancelable:true,dataTransfer}));}`);await settle();
   assert.equal(await evaluate('memory.get("q:t0")'),2);assert.equal(await evaluate('log.ops.length'),0);
   assert.match(await evaluate('document.querySelector("#feedback").textContent'),/尽快协调/);
   await evaluate('log.choose.push("auto")');await click('[data-id="t0"] .move');assert.equal(await evaluate('memory.has("q:t0")'),false);
   await click('.complete');assert.equal(await evaluate('document.querySelector(".progress strong").textContent'),'4/13');
+  assert.match(await evaluate('document.querySelector("#feedback").textContent'),/提交首页改版设计稿/);
   await click('#feedback button');assert.equal(await evaluate('document.querySelector(".progress strong").textContent'),'3/13');
   await click('.row-main');assert.equal(await evaluate('log.open[0]'),'t0');
   await click('.panel [data-act="add"]');assert.equal(await evaluate('log.dialogs.at(-1)[1].args.q'),0);
   await click('.panel[data-q="2"] [data-act="zoom"]');
   assert.equal(await evaluate('document.querySelectorAll(".panel").length'),1);
-  await click('[data-act="zoom"]');
+  await keyboard('[data-act="zoom"]','Escape');
+  assert.equal(await evaluate('document.querySelectorAll(".panel").length'),4);
   await evaluate('log.choose.push("new","compact","compact","due")');
   await click('[data-act="sort"]');assert.match(await evaluate(`document.querySelector('[data-act="sort"]').title`),/添加时间/);
   await click('.tune');assert.equal(await evaluate('document.querySelectorAll(".meta").length'),0);
+  assert.match(await evaluate('document.querySelector(".compact .late").textContent'),/逾期/);
+  assert.match(await evaluate('document.querySelector(".compact [data-id=t1] .today").textContent'),/10:30/);
   await click('.tune');await click('[data-act="sort"]');
   assert.equal(await evaluate('document.querySelectorAll(".panel .meta").length'),10);
   await click('[data-range="today"]');assert.equal(await evaluate('document.querySelectorAll(".panel .row").length'),5);
+  await evaluate(`window.dialogResult={id:'t3'}`);await click('.top .primary');
+  assert.equal(await evaluate('document.querySelector("[data-range=today]").ariaPressed'),'true');
+  assert.equal(await evaluate('document.querySelector("#feedback button").textContent'),'清除筛选并查看');
+  await click('#feedback button');
+  assert.equal(await evaluate('document.querySelector(".targeted").dataset.id'),'t3');
   await click('[data-range="all"]');await click('.tray-btn');assert.equal(await evaluate('document.querySelectorAll(".tray .row").length'),2);
   await evaluate('window.denied=true');await click('.panel .complete');assert.match(await evaluate('log.toast.at(-1)'),/权限/);
   await evaluate(`nt.context.language='en';nt.context.theme.dark=true;fire('context')`);await settle();
@@ -231,9 +265,20 @@ async function verify(){
   for (const w of [1031,881,761,390]) {await size(w,740);await checkLayout(w)}
   await screenshot('dark-mobile');await size(1140,780);
   await evaluate(`fixture.tasks=Array.from({length:300},(_,i)=>({...fixture.tasks[0],id:'a'+i,title:'<b>Long</b> '.repeat(30)}));fire('data')`);
+  const longLines=await evaluate(`(() => {const el=document.querySelector('.task-title .text');return el.clientHeight/parseFloat(getComputedStyle(el).lineHeight)})()`);
+  assert.ok(Math.abs(longLines-2)<0.1);
   assert.equal(await evaluate('document.querySelectorAll(".panel .row").length'),10);await click('.more');
   assert.equal(await evaluate('document.querySelectorAll(".panel .row").length'),300);
   assert.equal(await evaluate('document.querySelectorAll(".row b").length'),0);
+  await click('.more[aria-expanded=true]');assert.equal(await evaluate('document.querySelectorAll(".panel .row").length'),10);
+  await size(390,740);await click('.tile[data-q="0"]');
+  await evaluate(`fixture.tasks[299].starred=false;fixture.tasks[298].starred=false;fire('data')`);await settle();
+  assert.equal(await evaluate('document.querySelectorAll(".panel .row").length'),298);
+  await evaluate('window.scrollTo(0,1200)');await settle();
+  assert.equal(await evaluate(`document.querySelector('.tiles').getBoundingClientRect().top`),0);
+  await click('.tile[data-q="2"]');
+  assert.equal(await evaluate('document.querySelector(".row").dataset.id'),'a298');
+  assert.ok(await evaluate(`document.querySelector('.row').getBoundingClientRect().top >= document.querySelector('.tiles').getBoundingClientRect().bottom`));
   await evaluate(`document.body.style.fontSize='18px';fixture.tasks.forEach((t,i)=>{
     t.starred=false;if(i>=180)t.due=null;
   });fire('data')`);
@@ -276,6 +321,7 @@ async function verify(){
     memory.clear();fire('data');
   })()`);await settle();await click('.progress');
   assert.equal(await evaluate('document.querySelector(`[data-id="finished"]`)?.classList.contains("done")'),true);
+  assert.match(await evaluate('document.querySelector(".done-heading").textContent'),/今日已完成 · 1/);
   assert.equal(await evaluate('document.querySelectorAll(`[data-q="1"] .row`).length'),12);
   await evaluate('fixture.tasks=[];fire("data")');assert.equal(await evaluate('document.querySelectorAll(".panel .empty").length'),4);
   await click('.panel[data-q="2"] .empty');assert.equal(await evaluate('log.dialogs.at(-1)[1].args.q'),2);
@@ -283,19 +329,43 @@ async function verify(){
   await checkHostTheme('#toggle','rgb(217, 242, 233)','rgb(40, 61, 98)');
   await screenshot('rules');await click('[data-step="1"]');await click('#toggle');
   assert.deepEqual(await evaluate('memory.get("rules")'),{days:2,undatedInbox:false});
+  assert.match(await evaluate('document.querySelector("#rules").textContent'),/未来 1 天/);
   await load('add','#task-title');
   await evaluate(`const draft=document.querySelector('#task-title');draft.focus();draft.value='试用草稿';draft.dispatchEvent(new Event('input'));draft.setSelectionRange(1,2)`);
   await checkHostTheme('.primary','rgb(7, 133, 104)','rgb(158, 191, 255)');
   assert.deepEqual(await evaluate('[document.activeElement===draft,draft.value,draft.selectionStart,draft.selectionEnd]'),[true,'试用草稿',1,2]);
   assert.equal(await evaluate(`document.querySelectorAll('.quadrant-card .glyph svg').length`),6);
   await evaluate(`draft.value='';draft.dispatchEvent(new Event('input'))`);await screenshot('add');
+  await click('[data-testid="save"]');
+  assert.equal(await evaluate(`document.activeElement.getAttribute('aria-invalid')`),'true');
+  await evaluate(`{const input=document.querySelector('#task-title');input.value='测试输入';input.dispatchEvent(new Event('input'));window.savedDraft=input;}`);
+  assert.equal(await evaluate(`document.querySelector('.error').hidden`),true);
+  await keyboard('[data-testid="quadrant-1"]','ArrowDown');
+  assert.equal(await evaluate('document.activeElement.dataset.q'),'3');
+  await click('[data-testid="quadrant-auto"]');
+  assert.equal(await evaluate('document.querySelector(".placement").textContent'),'自动 · 立即处理');
+  await click('[data-testid="star-toggle"]');
+  assert.equal(await evaluate('document.querySelector(".placement").textContent'),'自动 · 尽快协调');
+  assert.equal(await evaluate(`document.querySelector('#task-title')===savedDraft`),true);
+  await evaluate(`nt.ui.pickFolder=async()=>null`);await click('[data-testid="folder-pick"]');
+  assert.equal(await evaluate(`document.querySelector('[data-testid="folder-value"]').textContent`),'设计项目');
+  await evaluate(`nt.ui.pickFolder=async()=>{throw {code:'forbidden'}}`);await click('[data-testid="folder-pick"]');
+  assert.match(await evaluate(`document.querySelector('.error').textContent`),/未更改文件夹/);
+  assert.equal(await evaluate(`document.querySelector('[data-testid="folder-value"]').textContent`),'设计项目');
   await click('[data-testid="date-clear"]');assert.equal(await evaluate('document.querySelector(`[data-testid="time-pick"]`).disabled'),true);
+  assert.equal(await evaluate('document.querySelector(".placement").textContent'),'自动 · 暂时搁置');
   await click('[data-testid="date-pick"]');assert.equal(await evaluate('document.querySelector(`[data-testid="time-pick"]`).disabled'),false);
+  assert.equal(await evaluate('document.querySelector(".placement").textContent'),'自动 · 尽快协调');
+  await click('[data-testid="star-toggle"]');
   await click('[data-testid="quadrant-2"]');
   assert.equal(await evaluate('document.querySelector(".quadrant-card.is-selected strong").textContent'),'尽快协调');
   assert.equal(await evaluate('document.querySelector(".selection-label").textContent'),'尽快协调');
   await evaluate(`nt.context.language='en';fire('context')`);await settle();
   assert.equal(await evaluate('document.querySelector(".selection-label").textContent'),'Coordinate');
+  await size(320,600);await evaluate(`document.body.style.fontSize='20px'`);await settle();
+  assert.ok(await evaluate('document.documentElement.scrollWidth<=320'));
+  assert.equal(await evaluate(`document.querySelectorAll('.quadrant-card[tabindex="0"]').length`),1);
+  await evaluate(`document.body.style.fontSize=''`);await size(390,740);
   await evaluate(`nt.context.language='zh';fire('context')`);await click('[data-testid="quadrant-1"]');
   await evaluate(`{const el=document.querySelector('#task-title');el.value='  新事项  ';el.dispatchEvent(new Event('input'));el.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',isComposing:true}));}`);
   assert.equal(await evaluate('log.ops.length'),0);await click('[data-testid="time-pick"]');await evaluate('window.closeFailures=1');await click('[data-testid="save"]');

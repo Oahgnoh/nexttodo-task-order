@@ -10,6 +10,27 @@ export function localize() {
   document.documentElement.lang = tr('zh-CN', 'en');
 }
 
+/** A single Tab stop per choice group; arrow keys select as well as focus. */
+export function navigateChoices(event: KeyboardEvent, current: HTMLButtonElement, columns?: number) {
+  if (event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+  const buttons = [...current.parentElement!.querySelectorAll('button')];
+  const index = buttons.indexOf(current);
+  let next: number;
+  switch (event.key) {
+    case 'Home': next = 0; break;
+    case 'End': next = buttons.length - 1; break;
+    case 'ArrowLeft': next = index - 1; break;
+    case 'ArrowRight': next = index + 1; break;
+    case 'ArrowUp': if (!columns) return; next = index - columns; break;
+    case 'ArrowDown': if (!columns) return; next = index + columns; break;
+    default: return;
+  }
+  event.preventDefault();
+  const target = buttons[(next + buttons.length) % buttons.length];
+  target.focus({preventScroll:true});
+  target.click();
+}
+
 export function escape(text: string) {
   return text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
     .replaceAll('"', '&quot;').replaceAll("'", '&#39;');

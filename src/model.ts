@@ -45,11 +45,14 @@ function dayNumber(value: unknown): number | null {
   return Math.floor(utc / DAY_MS);
 }
 
-function dueDay(item: Item): number | null {
+// The add form can predict the destination without constructing or saving a task.
+type PlacementInput = { starred?: boolean | null; due?: { date: string } | null };
+
+function dueDay(item: PlacementInput): number | null {
   return dayNumber(item.due?.date);
 }
 
-function isDone(item: Item): boolean {
+export function isDone(item: Item): boolean {
   return item.status === "done" || item.done_at !== null && item.done_at !== undefined;
 }
 
@@ -70,7 +73,7 @@ function doneToday(item: Item, today: string, completionDays: ReadonlySet<string
  * Assign a task to an Eisenhower quadrant.
  * A star means important; an overdue/today/task-within-days due date means urgent.
  */
-export function assign(item: Item, today: string, days: number, undatedInbox: boolean): Q {
+export function assign(item: PlacementInput, today: string, days: number, undatedInbox: boolean): Q {
   const important = item.starred === true;
   const due = dueDay(item);
   if (!important && due === null && undatedInbox) return 4;
