@@ -8,7 +8,7 @@ export const quadrantNames = () => [
 
 export function localize() {
   document.documentElement.lang = tr('zh-CN', 'en');
-  document.documentElement.classList.toggle('dark', nt.context.theme.dark);
+  document.documentElement.classList.toggle('host-dark', nt.context.theme.dark);
 }
 
 export function escape(text: string) {
