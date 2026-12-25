@@ -1,0 +1,7 @@
+#rules { color:var(--nt-text); padding:var(--nt-card-margin, 12px); }
+.step {display:flex; align-items:center; gap:4px; white-space:nowrap}
+.step strong {min-width:3.4em; text-align:center; font-size:.9em}
+#rules button {background:var(--nt-surface-high); color:var(--nt-text); font:inherit; min-width:44px; min-height:44px; padding:0 10px; border:none; border-radius:var(--nt-radius-button, 10px)}
+#rules button[aria-pressed=true] {background:var(--nt-primary-container); color:var(--nt-on-primary-container)}
+#rules button:disabled {opacity:.4}
+#finish {display:block; margin-top:18px; text-align:center}

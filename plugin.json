@@ -1,0 +1,15 @@
+{
+  "name": {"zh": "四象限", "en": "Priority Quadrants"},
+  "description": {"zh": "用标星和截止时间自动整理事项，也可以拖动调整象限", "en": "Sort tasks by stars and due dates, or drag to pin a priority"},
+  "author": {"name": "DeepSeekH"},
+  "version": "0.1.0",
+  "api": "1.6",
+  "categories": ["view", "focus"],
+  "icon": "icon.svg",
+  "screenshots": ["docs/desktop.png", "docs/mobile.png"],
+  "screens": ["computer", "phone"],
+  "permissions": ["read", "write"],
+  "pages": [{"id": "matrix", "title": {"zh": "四象限", "en": "Priority Quadrants"}, "icon": "icon.svg", "file": "index.html"}],
+  "dialogs": [{"id": "add", "file": "add.html"}, {"id":"rules", "file":"settings.html"}],
+  "settings": "settings.html"
+}

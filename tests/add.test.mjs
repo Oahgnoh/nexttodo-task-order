@@ -1,0 +1,70 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const html = fs.readFileSync(path.join(root, "add.html"), "utf8");
+const source = fs.readFileSync(path.join(root, "src", "add.ts"), "utf8");
+const css = fs.readFileSync(path.join(root, "src", "add.css"), "utf8");
+
+const selectors = [
+  "task-title", "star-toggle", "quadrant-auto",
+  "folder-pick", "folder-clear",
+  "date-pick", "date-clear", "time-pick", "time-clear", "save", "cancel", "error",
+];
+
+test("add dialog is wired as an isolated HTML entry", () => {
+  assert.match(html, /<main id="app"/);
+  assert.match(html, /<script type="module" src="\.\/src\/add\.ts"><\/script>/);
+  assert.doesNotMatch(html, /https?:\/\//);
+});
+
+test("stable headless selectors are present", () => {
+  for (const selector of selectors) assert.match(source, new RegExp(`data-testid=\\"${selector}\\"`), selector);
+  assert.match(source, /data-testid="quadrant-\$\{item\.value\}"/);
+});
+
+test("submit uses one task.create and guards duplicate creation", () => {
+  assert.match(source, /Extract<PluginOp, \{ op: "task\.create" \}>/);
+  assert.match(source, /const id = nt\.id\(\);/);
+  assert.match(source, /await nt\.apply\(\[createOp\(id\)\]\);/);
+  assert.match(source, /if \(state\.submitting \|\| state\.createdId\) return;/);
+  assert.match(source, /state\.createdId = id;/);
+  assert.match(source, /await nt\.ui\.close\(\{ id, q: finalQ \}\);/);
+  assert.doesNotMatch(source, /nt\.apply\(\[.*storage/);
+});
+
+test("explicit quadrants are persisted only after creation", () => {
+  assert.match(source, /if \(state\.q >= 0\) \{/);
+  assert.match(source, /await nt\.storage\.set\(`q:\$\{id\}`, state\.q\);/);
+  assert.match(source, /errorText\(error, \"classify\"\)/);
+  assert.match(source, /await nt\.ui\.close\(\{ id, q: -1 \}\)/);
+});
+
+test("task create keeps folder, due and starred optional", () => {
+  assert.match(source, /maxlength="200"/);
+  assert.match(source, /if \(state\.folder\) op\.folder_id = state\.folder;/);
+  assert.match(source, /if \(state\.date\) op\.due = state\.time/);
+  assert.match(source, /if \(state\.starred\) op\.starred = true;/);
+  assert.match(source, /state\.folder = null;/);
+  assert.match(source, /state\.date = \"\"; state\.time = \"\"/);
+  assert.match(source, /state\.folder \? t\("已选择文件夹", "Folder selected"\)/);
+});
+
+test("input-method Enter is protected and host pickers are used", () => {
+  assert.match(source, /event\.key === \"Enter\" && !event\.isComposing/);
+  assert.match(source, /nt\.ui\.pickFolder\(\)/);
+  assert.match(source, /nt\.ui\.pickDate\(\)/);
+  assert.match(source, /nt\.ui\.pickTime\(\{ at: target, value: state\.time \|\| undefined, optional: true \}\)/);
+});
+
+test("styles use host theme variables and responsive layout", () => {
+  assert.match(css, /var\(--nt-primary/);
+  assert.match(css, /var\(--nt-surface/);
+  assert.match(css, /var\(--nt-text/);
+  assert.match(css, /@media \(max-width: 430px\)/);
+  assert.match(css, /@media \(min-width: 600px\)/);
+  assert.doesNotMatch(css, /#[0-9a-f]{3,8}/i);
+});

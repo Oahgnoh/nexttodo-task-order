@@ -1,0 +1,8 @@
+node_modules/
+dist/
+.check/
+
+# Local design prototype; the plugin screenshots live in docs/.
+/preview.html
+/desktop.png
+/mobile.png
