@@ -3,9 +3,6 @@ import { localize, problem, quadrantNames, tr } from './shared';
 import { keyFor, markDone, paths, readBoard, setPin } from './store';
 import { addLabel, allFolders, clearDueCache, doneLabel, paint, resetLabel,
   rootName, rulesLabel, sortNames, type Board, type View } from './view';
-import { initTheme, switchTheme } from './theme';
-import { search } from './search';
-import './pulse.css';
 import './page.css';
 
 const root = document.querySelector<HTMLElement>('#app')!;
@@ -14,7 +11,7 @@ const media = matchMedia('(max-width: 760px)');
 const isNarrow = () => media.matches || nt.context.layout === 'narrow';
 const view: View = {
   filter: { range: 'all', folder: '', sort: 'due', starOnly: false, done: false },
-  mode: 'matrix', focus: null, compact: false, narrow: isNarrow(), expanded: new Set(), folded: new Set(),
+  active: 0, focus: null, inbox: false, compact: false, narrow: isNarrow(), expanded: new Set(),
 };
 let board: Board | undefined;
 let loading: Promise<void> | undefined;
@@ -29,7 +26,6 @@ function draw() {
   if (!board || dragging) return;
   localize();
   paint(root, board, view);
-  if (search.open) search.update(board);
 }
 
 // Coalesce echoes of our writes and remote changes. Never mutate tasks or storage on data events.
@@ -48,7 +44,6 @@ async function drain() {
         // A newer data event gets another chance instead of being hidden by an older failure.
         if (dirty) continue;
         board = undefined;
-        search.close();
         dragging = undefined;
         clearHighlight();
         dismiss();
@@ -101,15 +96,17 @@ function zoom(q: Q | null) {
   back = undefined;
   view.focus = q;
   if (q !== null) {
-    view.folded.delete(q);
+    view.active = q;
     back = nt.ui.onBack(() => { back = undefined; view.focus = null; draw(); }, { title: quadrantNames()[q] });
   }
 }
 function reveal(q: Q) {
-  if (view.mode === 'list') return;
-  view.mode = q === 4 ? 'inbox' : 'matrix';
-  view.folded.delete(q);
-  if (view.focus !== null && view.focus !== q) zoom(q === 4 ? null : q);
+  if (q === 4) view.inbox = true;
+  else {
+    view.active = q;
+    if (view.focus !== null && view.focus !== q) zoom(q);
+    if (view.narrow) view.inbox = false;
+  }
 }
 function placement(id: string): { item: Item; q: Q } | undefined {
   if (!board) return;
@@ -124,7 +121,8 @@ function revealItem(id: string): boolean {
   reveal(found.q);
   const { groups } = group(board.data, board.pinned, { ...view.filter, ...board.rules }, localDay());
   const index = groups[found.q].findIndex(item => item.id === id);
-  if (index >= 0 && isCollapsed(index, found.q, view.focus)) view.expanded.add(found.q);
+  const selection = view.narrow ? view.active : view.focus;
+  if (index >= 0 && isCollapsed(index, found.q, selection)) view.expanded.add(found.q);
   draw();
   if (index < 0) return false;
   const row = [...root.querySelectorAll<HTMLElement>('.row')].find(node => node.dataset.id === id);
@@ -150,23 +148,6 @@ async function move(t: Item, q: Q | undefined) {
     if (await nt.storage.get(keyFor(t.id)) !== q) return nt.ui.toast(tr('分类已更改，未撤销。', 'Placement changed. Nothing undone.'));
     await setPin(nt.storage, t.id, old);
     return { id: t.id };
-  });
-}
-async function toggleStar(t: Item) {
-  const previous = !!t.starred;
-  await nt.apply([{op:'task.update', id:t.id, starred:!previous}]);
-  await refresh();
-  const after = placement(t.id);
-  if (!after || !!after.item.starred === previous) return;
-  const visible = revealItem(t.id);
-  const text = previous ? tr('已取消标星','Star removed') : tr('已标为重要','Starred');
-  message(visible ? text : `${text} · ${tr('当前筛选下不可见','hidden by the current filter')}`, async () => {
-    const current = (await nt.data()).tasks.find(item => item.id === t.id);
-    if (!current || current.updated_at !== after.item.updated_at || !!current.starred === previous) {
-      return nt.ui.toast(tr('事项已更改，未撤销。','Task changed. Nothing undone.'));
-    }
-    await nt.apply([{op:'task.update', id:t.id, starred:previous}]);
-    return {id:t.id};
   });
 }
 async function complete(t: Item) {
@@ -214,7 +195,7 @@ async function complete(t: Item) {
 async function add(q: Q | undefined) {
   const { folder, range, starOnly } = view.filter;
   const result = await nt.ui.dialog('add', { title: addLabel(), args: {
-    q: q ?? (view.mode === 'inbox' ? 4 : view.focus ?? -1), folder: folder && folder !== 'root' ? folder : null,
+    q: q ?? (view.narrow ? view.active : view.focus ?? -1), folder: folder && folder !== 'root' ? folder : null,
     date: range === 'today' || range === 'week' ? localDay() : '', starred: starOnly,
   } });
   if (!result || typeof result !== 'object' || Array.isArray(result)) return;
@@ -239,7 +220,7 @@ async function menu(at: HTMLElement, which: string) {
       choice('done', check(f.done) + doneLabel()),
       choice('compact', check(view.compact) + tr('紧凑排列', 'Compact rows')),
       choice('reset', resetLabel())];
-    opts.unshift(choice('folder', tr('文件夹', 'Folder')));
+    if (view.narrow) opts.unshift(choice('folder', tr('文件夹', 'Folder')), choice('sort', tr('排序', 'Sort')));
     const value = await pick(opts);
     if (!value) return;
     which = value;
@@ -257,7 +238,7 @@ async function menu(at: HTMLElement, which: string) {
     if (value === 'new' || value === 'star' || value === 'due') f.sort = value;
   } else if (which === 'starOnly' || which === 'done') f[which] = !f[which];
   else if (which === 'compact') view.compact = !view.compact;
-  else if (which === 'reset') Object.assign(f, { range: 'all', folder: '', starOnly: false, done: false });
+  else if (which === 'reset') Object.assign(f, { range: 'all', folder: '', starOnly: false });
   draw();
 }
 
@@ -271,7 +252,6 @@ async function click(b: HTMLElement) {
   const t = id ? board.data.tasks.find(item => item.id === id) : undefined;
   if (t) {
     if (act === 'open') return nt.ui.open(t.id);
-    if (act === 'star') return toggleStar(t);
     if (act === 'complete') return complete(t);
     if (act === 'move') {
       const names = quadrantNames();
@@ -284,21 +264,10 @@ async function click(b: HTMLElement) {
     }
   }
   switch (act) {
-    case 'home':
-      view.filter = {range:'all',folder:'',sort:'due',starOnly:false,done:false};
-      view.folded.clear();
-      view.mode = 'matrix'; zoom(null); window.scrollTo(0,0); break;
-    case 'matrix': case 'list': case 'inbox':
-      view.mode = act; zoom(null); window.scrollTo(0,0); break;
-    case 'collection':
-      view.filter.folder = view.filter.folder === b.dataset.folder ? '' : b.dataset.folder || '';
-      if (view.mode === 'inbox') view.mode = 'matrix';
-      zoom(null); break;
-    case 'theme': await switchTheme(); break;
-    case 'search': return search.show(board);
     case 'range': view.filter.range = range as View['filter']['range']; break;
-    case 'zoom': zoom(view.focus === null ? q! : null); window.scrollTo(0,0); break;
-    case 'fold': if (!view.folded.delete(q!)) view.folded.add(q!); break;
+    case 'inbox': view.inbox = !view.inbox; break;
+    case 'zoom': zoom(view.focus === null ? q! : null); break;
+    case 'tile': view.active = q!; break;
     case 'more': view.expanded.add(q!); break;
     case 'add': return add(q);
     case 'reset': case 'options': case 'folder': case 'sort': case 'done': return menu(b, act);
@@ -308,27 +277,6 @@ async function click(b: HTMLElement) {
 root.addEventListener('click', e => {
   const b = (e.target as Element).closest<HTMLElement>('[data-act]');
   if (b && !dragging) void run(() => click(b));
-});
-
-document.addEventListener('keydown', e => {
-  if (!board || busy || dragging || search.open || e.isComposing || e.repeat || e.altKey) return;
-  if (e.key === '/' || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k')) {
-    e.preventDefault(); search.show(board);
-  } else if (e.key === 'Escape' && view.focus !== null) {
-    zoom(null); draw();
-  } else if (!e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 'n') {
-    e.preventDefault(); void run(() => add(undefined));
-  }
-});
-
-const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
-root.addEventListener('pointermove', e => {
-  if (e.pointerType !== 'mouse' || reducedMotion.matches || dragging) return;
-  const panel = (e.target as Element).closest<HTMLElement>('.panel');
-  if (!panel) return;
-  const rect = panel.getBoundingClientRect();
-  panel.style.setProperty('--mx', `${((e.clientX - rect.left) / rect.width - .5) * 13}px`);
-  panel.style.setProperty('--my', `${((e.clientY - rect.top) / rect.height - .5) * 8}px`);
 });
 
 const dropZone = (e: DragEvent) => (e.target as Element).closest<HTMLElement>('.panel,.tray,.tray-btn');
@@ -366,6 +314,7 @@ root.addEventListener('drop', e => {
 root.addEventListener('dragend', () => { endDrag(); draw(); });
 function resize() {
   view.narrow = isNarrow();
+  if (view.narrow && view.focus !== null) zoom(null);
   draw();
 }
 let midnightTimer: number | undefined;
@@ -382,4 +331,4 @@ document.addEventListener('visibilitychange', () => {
   if (!document.hidden) { clearDueCache(); midnight(); void refresh(); }
 });
 midnight();
-void initTheme().then(refresh);
+void refresh();

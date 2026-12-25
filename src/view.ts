@@ -1,16 +1,13 @@
-import { collapsedLimit, folderCounts, group, listItems, localDay, type Criteria, type Item, type Q } from './model';
+import { collapsedLimit, group, localDay, type Criteria, type Item, type Q } from './model';
 import { escape as esc, quadrantNames, tr } from './shared';
 import { paths, type readBoard } from './store';
-import { drawArt } from './art';
-import { isLight } from './theme';
-import symbols from './symbols.svg?raw';
-import logo from '../icon.svg?raw';
+import { icon, quadrantIcons, symbols } from './icons';
 
 export type Board = Awaited<ReturnType<typeof readBoard>>;
 export type View = {
   filter: Omit<Criteria, 'days' | 'undatedInbox'>;
-  mode: 'matrix' | 'list' | 'inbox'; focus: Q | null; compact: boolean; narrow: boolean;
-  expanded: Set<number>; folded: Set<Q>;
+  active: Q; focus: Q | null; inbox: boolean; compact: boolean; narrow: boolean;
+  expanded: Set<number>;
 };
 export const sortNames = () => ({due: tr('按截止时间', 'Due date'), new: tr('按添加时间', 'Newest first'), star: tr('标星优先', 'Starred first')});
 export const allFolders = () => tr('全部文件夹', 'All folders');
@@ -19,131 +16,106 @@ export const rulesLabel = () => tr('分类规则', 'Classification rules');
 export const resetLabel = () => tr('清除筛选', 'Clear filters');
 export const doneLabel = () => tr('显示今日已完成', 'Show tasks finished today');
 export const addLabel = () => tr('添加事项', 'Add task');
-export const searchLabel = () => tr('搜索事项', 'Search tasks');
-const icon = (id: string, cls = '') => `<svg class="io ${cls}" aria-hidden="true"><use href="#${id}"/></svg>`;
-const glyphs = ['bolt', 'target', 'plane', 'pause'];
 const label = (text: string) => `aria-label="${esc(text)}" title="${esc(text)}"`;
-const dateCache = new Map<string, Promise<string>>();
-export function clearDueCache() { dateCache.clear(); }
+
+const dueCache = new Map<string, Promise<string>>();
+export function clearDueCache() { dueCache.clear(); }
 function formatDates(root: HTMLElement, data: Board['data']) {
   const tasks = new Map(data.tasks.map(t => [t.id, t]));
   for (const node of root.querySelectorAll<HTMLElement>('[data-date]')) {
     const due = tasks.get(node.dataset.date!)?.due;
     if (!due) continue;
     const key = JSON.stringify([due.date, due.time, due.from]);
-    if (!dateCache.has(key)) {
-      if (dateCache.size > 500) dateCache.clear();
-      dateCache.set(key, nt.format.due(due).catch(() => `${due.date} ${due.time || ''}`));
+    if (!dueCache.has(key)) {
+      if (dueCache.size > 500) dueCache.clear();
+      dueCache.set(key, nt.format.due(due).catch(() => `${due.date} ${due.time || ''}`));
     }
-    void dateCache.get(key)!.then(text => { if (node.isConnected) node.textContent = node.title = text; });
+    void dueCache.get(key)!.then(text => { if (node.isConnected) node.textContent = text; });
   }
-}
-
-function controls(board: Board, view: View, folders: Map<string,string>, counts: number[], completed: number, total: number) {
-  const { filter: f, mode, narrow } = view;
-  const locale = tr('zh-CN', 'en');
-  const now = new Date();
-  const labels = {matrix:tr('四象限', 'Matrix'), list:tr('列表', 'List'), inbox:tr('待分配', 'Inbox')};
-  const tab = (key: View['mode'], symbol: string) => `<button class="nav-link ${key === 'inbox' ? 'tray-btn' : ''}" data-act="${key}" aria-pressed="${mode === key}" ${label(labels[key])}>${icon(symbol)}<span>${labels[key]}</span>${key === 'inbox' ? `<b>${counts[4]}</b>` : ''}</button>`;
-  const nav = `<nav class="navigation">${tab('matrix','grid')}${tab('list','list')}${tab('inbox','inbox')}</nav>`;
-  const search = `<button class="search" data-act="search" ${label(searchLabel())}>${icon('search')}<span>${searchLabel()}</span><kbd>/</kbd></button>`;
-  const brand = `<button class="identity" data-act="home" ${label(labels.matrix)}>${logo}<strong>${tr('事序','Task Order')}</strong>${narrow ? '' : '<small>PULSE</small>'}</button>`;
-  const pct = total ? Math.round(100 * completed / total) : 0;
-  const progress = `<button class="progress" data-act="done" aria-pressed="${f.done}" ${label(`${doneLabel()} · ${completed}/${total}`)} style="--pct:${pct}%">
-    <span>${tr('今日完成','Done today')}</span><b>${pct}%</b><i></i><strong>${completed}/${total}</strong>${icon('expand')}</button>`;
-  let rail = nav;
-  if (!narrow) {
-    const numbers = folderCounts(board.data, folders);
-    const links = [...folders].map(([id,name],i) => `<button data-act="collection" data-folder="${esc(id)}" aria-pressed="${f.folder === id}" ${label(name)} style="--folder:var(--q${i % 4})">${icon('folder')}<span>${esc(name)}</span><b>${numbers.get(id) || 0}</b></button>`);
-    rail = `<aside class="rail">${brand}${search}<div class="rail-label">${tr('工作区','Workspace')}</div>${nav}
-      <div class="folders"><button class="rail-label" data-act="folder">${tr('文件夹','Folders')}${icon('down')}</button>${links.join('')}</div>${progress}</aside>`;
-  }
-  const ranges = {all:tr('全部','All'), today:tr('今天','Today'), week:tr('近 7 天','7 days'), none:tr('无日期','No date')};
-  const themeLabel = isLight() ? tr('切换深色','Use dark mode') : tr('切换浅色','Use light mode');
-  const top = `<div class="controls">
-    <div class="top">${narrow ? brand + search : `<h1>${labels[mode]}</h1><span class="today">${now.toLocaleDateString(locale,{month:'short',day:'numeric'})}　${now.toLocaleDateString(locale,{weekday:'long'})}</span>`}
-      <button data-act="theme" ${label(themeLabel)}>${icon(isLight() ? 'moon' : 'sun')}</button>
-      <button class="primary" data-act="add">${icon('plus')}${addLabel()}</button>
-    </div>
-    ${narrow ? `<div class="summary"><h1>${labels[mode]}</h1>${progress}</div>` : ''}
-    <div class="toolbar"><nav class="ranges" aria-label="${tr('截止日期','Due date')}">${Object.entries(ranges).map(([key,text]) => `<button data-act="range" data-range="${key}" aria-pressed="${f.range === key}">${text}</button>`).join('')}</nav>
-      <button class="tune" data-act="options" ${label(tr('筛选和设置','Filters and settings'))} aria-pressed="${!!f.folder || f.starOnly || f.done || view.compact}">${icon('tune')}<span>${tr('筛选','Filter')}</span></button>
-      <button data-act="sort" aria-pressed="${f.sort !== 'due'}" ${label(`${tr('排序','Sort')} · ${sortNames()[f.sort]}`)}>${icon('sort')}<span>${tr('排序','Sort')}</span></button>
-    </div>
-  </div>`;
-  const chips = [f.folder === 'root' ? rootName(board) : folders.get(f.folder), f.starOnly && tr('只看标星','Starred only'), f.done && tr('含今日已完成','Including done today')].filter(Boolean);
-  const chip = chips.length ? `<button class="chip" data-act="reset" ${label(resetLabel())}><span>${esc(chips.join(' · '))}</span>${icon('close')}</button>` : '';
-  return {rail, top:top + chip};
 }
 
 export function paint(root: HTMLElement, board: Board, view: View) {
   const { data, pinned, rules } = board;
-  const { filter, focus, narrow, compact, mode } = view;
+  const { filter, active, focus, narrow, compact } = view;
   const today = localDay();
   const { groups, counts, total, completed } = group(data, pinned, { ...filter, ...rules }, today);
   const names = quadrantNames();
-  const hints = [tr('重要且紧急','Important · Urgent'), tr('重要不紧急','Important only'), tr('紧急不重要','Urgent only'), tr('不重要不紧急','Neither')];
+  const hints = [tr('重要且紧急', 'Important · Urgent'), tr('重要不紧急', narrow ? 'Important only' : 'Important · Not urgent'),
+    tr('紧急不重要', narrow ? 'Urgent only' : 'Urgent · Less important'), tr('不重要不紧急', 'Neither')];
   const folders = paths(data);
   const rootTitle = rootName(board);
+  const folder = filter.folder === 'root' ? rootTitle : folders.get(filter.folder) || allFolders();
   const filtered = !!(filter.folder || filter.starOnly || filter.range !== 'all');
-  const {rail, top} = controls(board, view, folders, counts, completed, total);
-  const quick = (q: Q | null) => `<button class="quick" data-act="add" ${label(q === null ? addLabel() : `${addLabel()} · ${names[q]}`)}>${icon('plus')}${addLabel()}</button>`;
-  function row(t: Item, q: number) {
+  const selection = narrow ? active : focus;
+  const ranges = {all: tr('全部', 'All'), today: tr('今天', 'Today'), week: tr('近 7 天', '7 days'), none: tr('无日期', 'No date')};
+  const badge = (i: number) => `<span class="badge">${counts[i]}</span>`;
+  const head = (i: number) => `<span class="glyph">${icon(quadrantIcons[i])}</span>
+    <span class="copy"><span class="title-line"><span class="title" title="${esc(names[i])}">${names[i]}</span>${narrow ? '' : badge(i)}</span><span class="hint">${hints[i]}</span></span>${narrow ? badge(i) : ''}`;
+  const ratio = total ? 100 * completed / total : 0;
+  const progress = `<button class="progress" data-act="done" aria-pressed="${filter.done}" ${label(`${doneLabel()} · ${completed}/${total}`)}>
+    <svg viewBox="0 0 20 20" aria-hidden="true"><g fill="none" stroke-width="2.5"><circle cx="10" cy="10" r="8" stroke="var(--nt-rail)"/>${ratio ? `<circle cx="10" cy="10" r="8" pathLength="100" stroke="var(--nt-primary)" stroke-linecap="round" stroke-dasharray="${ratio} 100"/>` : ''}</g></svg>
+    <span class="progress-label">${tr('<span>今日</span>完成', 'Done<span> today</span>')}</span><strong>${completed}/${total}</strong></button>`;
+  const actions = `<div class="top">
+    ${progress}
+    <button class="tray-btn" data-act="inbox" aria-expanded="${view.inbox}">${icon('inbox')}${names[4]}${badge(4)}</button>
+    <button class="primary" data-act="add" ${label(addLabel())}>${icon('plus')}<span>${addLabel()}</span></button>
+  </div>`;
+  const tools = `<div class="toolbar">
+    <nav class="ranges" aria-label="${tr('截止日期', 'Due date')}">${Object.entries(ranges).map(([key, text]) => `<button data-act="range" data-range="${key}" aria-pressed="${filter.range === key}"><span>${text}</span></button>`).join('')}</nav>
+    <div class="tools">
+      ${narrow ? '' : `<button data-act="folder" aria-pressed="${!!filter.folder}" ${label(folder)}>${icon('folder')}<span>${esc(folder)}</span>${icon('down')}</button>
+      <button data-act="sort" class="${filter.sort !== 'due' ? 'selected' : ''}" ${label(`${tr('排序', 'Sort')} · ${sortNames()[filter.sort]}`)}>${icon('sort')}</button>`}
+      <button class="tune" data-act="options" ${label(tr('筛选和设置', 'Filters and settings'))} aria-pressed="${filter.starOnly || compact || filter.done || (narrow && (!!filter.folder || filter.sort !== 'due'))}">${icon('tune')}</button>
+    </div>
+  </div>`;
+
+  function row(t: Item) {
     const done = t.status === 'done';
     const waiting = t.status === 'waiting';
     const due = t.due;
     const id = esc(t.id);
     const folderText = t.folder_id ? folders.get(t.folder_id) || tr('其他文件夹', 'Other folder') : rootTitle;
     const fixed = pinned.has(t.id);
-    const move = fixed ? tr('已手动指定 · 调整象限','Pinned · Change quadrant') : tr('调整象限','Change quadrant');
-    const late = due && due.date < today && !done;
-    const details = !compact && (mode !== 'matrix' || focus !== null);
-    const star = t.starred ? tr('取消标星','Unstar') : tr('标为重要','Star');
+    const move = fixed ? tr('已手动指定 · 调整象限', 'Pinned · Change quadrant')
+      : narrow ? tr('调整象限', 'Change quadrant') : tr('调整象限，可拖动', 'Change quadrant or drag');
     return `<article class="row${done ? ' done' : ''}${waiting ? ' waiting' : ''}" data-id="${id}" draggable="${!narrow && !done}">
-      <button class="complete" data-act="complete" ${label(`${done ? tr('恢复待办','Reopen') : tr('完成','Complete')}: ${t.title}`)}><span class="circle">${icon('check')}</span></button>
-      <button class="row-main" data-act="open" ${label(`${t.title} · ${folderText}`)}><span class="text">${esc(t.title)}</span>${waiting ? `<small>${tr('等待中','Waiting')}</small>` : ''}</button>
-      <button class="star" data-act="star" aria-pressed="${!!t.starred}" ${label(`${star} · ${t.title}`)}>${icon('star')}</button>
-      ${compact ? '' : `<span class="meta">${details ? `<span class="folder" title="${esc(folderText)}">${icon('folder')}<span>${esc(folderText)}</span></span>` : ''}
-        ${mode === 'list' ? `<span class="tag" data-color="${q}">${names[q]}</span>` : ''}
-        ${due ? `<span class="date ${late ? 'late' : ''}">${icon(late ? 'clock':'calendar')}<span data-date="${id}">${esc(due.date)}</span></span>` : ''}</span>`}
-      ${done ? '' : `<button class="move${fixed ? ' pinned' : ''}" data-act="move" ${label(move)}>${icon(fixed ? 'pin' : 'dots')}</button>`}
+      <button class="complete" data-act="complete" ${label(`${done ? tr('恢复待办', 'Reopen') : tr('完成', 'Complete')}: ${t.title}`)}><span class="circle">${icon('check')}</span></button>
+      <button class="row-main" data-act="open" title="${esc(t.title)}">
+        <span class="task-title"><span class="text">${esc(t.title)}</span>${t.starred ? icon('star','star') : ''}${waiting ? `<small>${tr('等待中', 'Waiting')}</small>` : ''}</span>
+        ${compact ? '' : `<span class="meta">${due ? `<span class="date ${due.date < today && !done ? 'late' : ''}">${icon('clock')}<span data-date="${id}">${esc(due.date)}</span></span><i aria-hidden="true"></i>` : ''}<span title="${esc(folderText)}">${due ? '' : icon('folder')}<span>${esc(folderText)}</span></span></span>`}
+      </button>
+      ${done ? '' : `<button class="move${fixed ? ' pinned' : ''}" data-act="move" ${label(move)}>${fixed ? icon('pin') : icon(narrow ? 'dots' : 'grip', 'grip')}</button>`}
     </article>`;
   }
-  function stack(q: Q) {
-    const items = groups[q];
-    const firstDone = filter.done ? items.findIndex(t => t.status === 'done' || t.done_at != null) : -1;
-    const limit = view.expanded.has(q) || focus === q || mode === 'inbox' ? items.length : Math.max(collapsedLimit(q),firstDone + 1);
-    return items.slice(0,limit).map(t => row(t,q)).join('') + (items.length > limit ? `<button class="more" data-act="more">${tr(`展开其余 ${items.length-limit} 项`,`Show ${items.length-limit} more`)}${icon('down')}</button>` : '');
+  function stack(i: number) {
+    const items = groups[i];
+    const firstDone = view.filter.done
+      ? items.findIndex(item => item.status === 'done' || item.done_at !== null && item.done_at !== undefined)
+      : -1;
+    const collapsed = Math.max(collapsedLimit(i as Q), firstDone + 1);
+    const limit = view.expanded.has(i) || selection === i ? items.length : collapsed;
+    if (!items.length) {
+      if (filtered) return `<button class="empty" data-act="reset">${tr('没有匹配的事项 · 清除筛选', 'No matches · Clear filters')}</button>`;
+      return `<button class="empty" data-act="add">${icon('plus')}${addLabel()}</button>`;
+    }
+    return items.slice(0, limit).map(row).join('') + (items.length > limit ? `<button class="more" data-act="more">${tr(`展开其余 ${items.length - limit} 项`, `Show ${items.length - limit} more`)}${icon('down')}</button>` : '');
   }
-  function body(content: string, q: Q | null) {
-    if (!content && !filtered) return `<button class="empty" data-act="add">${icon('plus')}${addLabel()}</button>`;
-    const empty = `<button class="empty" data-act="reset">${tr('没有匹配的事项 · 清除筛选','No matches · Clear filters')}</button>`;
-    return `<div class="stack">${content || empty}</div>${quick(q)}`;
+  function panel(i: number) {
+    if (selection !== null && selection !== i) return '';
+    const zoom = selection === null ? tr('展开此象限', 'Expand quadrant') : tr('查看全部象限', 'All quadrants');
+    return `<section class="panel" data-q="${i}" aria-label="${names[i]}">
+      ${narrow ? '' : `<header>${head(i)}${groups[i].length || filtered ? `<button data-act="add" ${label(`${addLabel()} · ${names[i]}`)}>${icon('plus')}</button>` : ''}<button data-act="zoom" ${label(zoom)}>${icon(selection === null ? 'expand' : 'shrink')}</button></header>`}
+      <div class="stack">${stack(i)}</div>
+      ${narrow && groups[i].length ? `<button class="mobile-add" data-act="add">${icon('plus')}${addLabel()}</button>` : ''}
+    </section>`;
   }
-  function panel(q: Q) {
-    if (focus !== null && focus !== q) return '';
-    const zoom = focus === null ? tr('单独查看','Focus quadrant') : tr('返回四象限','All quadrants');
-    const folded = focus === null && view.folded.has(q);
-    return `<section class="panel${folded?' folded':''}" data-q="${q}" data-color="${q}" aria-label="${names[q]}">
-      <header><canvas class="sculpture" aria-hidden="true"></canvas>
-        <button class="band" data-act="${focus === null ? 'fold':'zoom'}" aria-expanded="${!folded}"><span class="glyph">${icon(glyphs[q])}</span>
-        <span class="copy"><span class="heading"><span class="title">${names[q]}</span><b>${counts[q]}</b></span><span class="hint">${hints[q]}</span></span></button>
-        <button class="expand" data-act="zoom" ${label(zoom)}>${icon(focus === null ? 'expand':'shrink')}</button>
-      </header>${folded ? '' : body(stack(q),q)}</section>`;
-  }
-  function content() {
-    if (mode === 'matrix') return `<div class="board${focus === null ? '' : ' single'}">${([0,1,2,3] as Q[]).map(panel).join('')}</div>`;
-    if (mode === 'inbox') return `<section class="tray sheet" data-q="4">${body(stack(4),4)}</section>`;
-    const quadrants = new Map<Item, number>();
-    groups.forEach((items,q) => items.forEach(t => quadrants.set(t,q)));
-    const list = listItems(data,groups,filter.sort).map(t => row(t,quadrants.get(t)!)).join('');
-    return `<section class="sheet">${body(list,null)}</section>`;
-  }
-  const scroll = root.querySelector('.folders')?.scrollTop || 0;
   root.className = `${narrow ? 'narrow' : 'wide'}${compact ? ' compact' : ''}`;
-  root.innerHTML = `${symbols}${rail}<div class="workspace">${top}${content()}</div>`;
-  if (scroll) root.querySelector('.folders')?.scrollTo(0,scroll);
-  root.querySelectorAll<HTMLCanvasElement>('.sculpture').forEach(canvas => drawArt(canvas, Number(canvas.closest<HTMLElement>('.panel')!.dataset.q)));
-  root.setAttribute('aria-busy','false');
+  root.innerHTML = `${symbols}
+    <div class="controls">${narrow ? actions + tools : tools + actions}</div>
+    ${filter.starOnly || (narrow && filter.folder) ? `<button class="chip" data-act="reset">${[filter.starOnly && tr('只看标星', 'Starred only'), narrow && filter.folder && esc(folder)].filter(Boolean).join(' · ')} ${icon('close')}</button>` : ''}
+    ${view.inbox ? `<section class="tray" data-q="4"><header><strong>${names[4]}</strong><span class="hint">${narrow ? tr('点右侧图标分配', 'Use the right-hand control') : tr('拖到下方象限，或点右侧图标分配', 'Drag to a quadrant or use the right-hand control')}</span><button data-act="inbox" ${label(tr('收起', 'Collapse'))}>${icon('close')}</button></header><div class="stack">${stack(4)}</div></section>` : ''}
+    ${narrow ? `<nav class="tiles${counts.slice(0,4).some(n => n >= 100) ? ' many' : ''}" aria-label="${tr('选择象限', 'Choose quadrant')}">${hints.map((_,i) => `<button class="tile" data-q="${i}" data-act="tile" aria-pressed="${active === i}">${head(i)}</button>`).join('')}</nav>` : ''}
+    <div class="board${selection !== null ? ' single' : ''}">${hints.map((_,i) => panel(i)).join('')}</div>`;
+  root.setAttribute('aria-busy', 'false');
   if (!compact) formatDates(root, data);
 }

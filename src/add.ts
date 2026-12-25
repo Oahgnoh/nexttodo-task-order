@@ -1,17 +1,15 @@
-import './pulse.css';
-import './add.css';
+import "./add.css";
 import type { PluginOp } from "@nexttodo/plugin";
-import { localDay } from "./model";
 import { quadrantNames } from "./shared";
+import { icon, quadrantIcons, symbols } from "./icons";
 import { paths } from "./store";
-import { initTheme } from './theme';
 
 const QUADRANTS = [
-  { value: 0, hintZh: "重要且紧急", hintEn: "Important and urgent", tone: "urgent" },
-  { value: 1, hintZh: "重要不紧急", hintEn: "Important, not urgent", tone: "important" },
-  { value: 2, hintZh: "紧急不重要", hintEn: "Urgent, not important", tone: "coordinate" },
-  { value: 3, hintZh: "不重要不紧急", hintEn: "Not important, not urgent", tone: "later" },
-  { value: 4, hintZh: "稍后再决定", hintEn: "Decide later", tone: "unassigned" },
+  { value: 0, hintZh: "重要且紧急", hintEn: "Important and urgent" },
+  { value: 1, hintZh: "重要不紧急", hintEn: "Important, not urgent" },
+  { value: 2, hintZh: "紧急不重要", hintEn: "Urgent, not important" },
+  { value: 3, hintZh: "不重要不紧急", hintEn: "Not important, not urgent" },
+  { value: 4, hintZh: "稍后再决定", hintEn: "Decide later" },
 ];
 
 const app = document.querySelector<HTMLElement>("#app");
@@ -62,20 +60,6 @@ function esc(value: unknown): string {
   }[char] ?? char));
 }
 
-function icon(name: string): string {
-  const paths: Record<string, string> = {
-    star: '<path d="m12 2.5 2.95 6 6.62.96-4.79 4.67 1.13 6.6L12 17.62l-5.91 3.11 1.13-6.6-4.79-4.67 6.62-.96Z"/>',
-    chevron: '<path d="m7 10 5 5 5-5"/>',
-    calendar: '<rect x="3" y="4.5" width="18" height="16" rx="2"/><path d="M7 2.5v4M17 2.5v4M3 9h18"/>',
-    clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/>',
-    close: '<path d="m6 6 12 12M18 6 6 18"/>',
-    auto: '<path d="M3 10a9 9 0 0 1 15-4l2 2m0-5v5h-5m6 6a9 9 0 0 1-15 4l-2-2m0 5v-5h5"/>',
-    check: '<path d="m5 12 4.5 4.5L19 7"/>',
-    alert: '<path d="M12 3 2.8 19h18.4Z"/><path d="M12 9v4m0 3.4h.01"/>',
-  };
-  return `<svg class="icon" aria-hidden="true" viewBox="0 0 24 24">${paths[name] ?? ""}</svg>`;
-}
-
 function normalizeQ(value: unknown): number {
   const q = Number(value);
   return Number.isInteger(q) && q >= -1 && q <= 4 ? q : -1;
@@ -84,12 +68,6 @@ function normalizeQ(value: unknown): number {
 function normalizeDate(value: unknown): string {
   const date = String(value ?? "");
   return /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : "";
-}
-
-function shortcutDate(offset: number): string {
-  const day = new Date();
-  day.setDate(day.getDate() + offset);
-  return localDay(day);
 }
 
 function args(): void {
@@ -109,72 +87,51 @@ function render(): void {
   const selection = names[state.q] ?? t("自动分类", "Auto classify");
   const folderName = state.folderPending ? t("正在读取文件夹…", "Loading folder…")
     : state.folderLabel || (state.folder ? t("已选择文件夹", "Folder selected") : t("根目录", "Root folder"));
-  const dateLabel = state.date || t("选择日期", "Choose date");
-  const timeLabel = state.time || t("可选", "Optional");
-  const starLabel = state.starred ? t("取消标星", "Unstar task") : t("标为重要", "Star task");
-  const placement = state.q === -1 ? t("按星标和截止日期分类", "Uses star and due date") : t("已手动指定", "Set manually");
+  const dateLabel = state.date || t("选择截止日期", "Choose due date");
+  const timeLabel = state.time || t("添加时间（可选）", "Add time (optional)");
   const saveLabel = state.submitting ? t("正在添加…", "Adding…")
     : state.createdId ? t("重试关闭", "Retry close") : t("添加事项", "Add task");
   const quadrantCard = (item: typeof QUADRANTS[number]) => `
-    <button type="button" class="quadrant-card ${item.tone} ${state.q === item.value ? "is-selected" : ""}"
-      data-testid="quadrant-${item.value}" data-q="${item.value}" role="radio" aria-checked="${state.q === item.value}" title="${t(item.hintZh, item.hintEn)}">
-      <span class="dot" aria-hidden="true"></span><strong>${names[item.value]}</strong>${state.q === item.value ? icon("check") : ""}
+    <button type="button" class="quadrant-card ${state.q === item.value ? "is-selected" : ""}" data-testid="quadrant-${item.value}" data-q="${item.value}" role="radio" aria-checked="${state.q === item.value}">
+      <span class="glyph">${icon(quadrantIcons[item.value])}</span>
+      <span class="quadrant-copy"><strong>${names[item.value]}</strong><small>${t(item.hintZh, item.hintEn)}</small></span>
+      ${state.q === item.value ? icon("check") : ""}
     </button>`;
   const error = app.dataset.error || "";
-  app.innerHTML = `
+  app.innerHTML = `${symbols}
     <section class="add-shell" data-testid="add-shell">
       <div class="field title-field">
         <label class="sr-only" for="task-title">${t("事项标题", "Task title")}</label>
-        <input id="task-title" data-testid="task-title" autocomplete="off" maxlength="200" placeholder="${t("准备做什么？", "What needs doing?")}" value="${esc(state.title)}" />
-        <button type="button" class="star-button ${state.starred ? "is-on" : ""}" data-testid="star-toggle" aria-pressed="${state.starred}" title="${starLabel}" aria-label="${starLabel}">${icon("star")}</button>
+        <input id="task-title" data-testid="task-title" autocomplete="off" maxlength="200" placeholder="${t("要做什么？", "What needs doing?")}" value="${esc(state.title)}" />
+        <button type="button" class="star-button ${state.starred ? "is-on" : ""}" data-testid="star-toggle" aria-pressed="${state.starred}" title="${t("标星", "Star task")}">${icon("star")}<span class="sr-only">${t("标星", "Star task")}</span></button>
       </div>
       <section class="section" aria-labelledby="quadrant-label">
-        <div class="section-head">
-          <h2 id="quadrant-label">${t("放入象限", "Place in quadrant")}</h2>
-          <span class="selection-label sr-only" data-testid="quadrant-value">${esc(selection)}</span>
-          <span>${placement}</span>
-        </div>
+        <div class="section-head"><h2 id="quadrant-label">${t("放入象限", "Place in quadrant")}</h2><span class="selection-label" data-testid="quadrant-value">${esc(selection)}</span></div>
         <div class="quadrant-grid" role="radiogroup" aria-label="${t("选择象限", "Choose quadrant")}">
           ${QUADRANTS.filter((item) => item.value < 4).map(quadrantCard).join("")}
           <button type="button" class="quadrant-card auto ${state.q === -1 ? "is-selected" : ""}" data-testid="quadrant-auto" data-q="-1" role="radio" aria-checked="${state.q === -1}">
-            <span class="auto-icon">${icon("auto")}</span><strong>${t("自动分类", "Auto classify")}</strong>${state.q === -1 ? icon("check") : ""}
+            <span class="glyph">${icon("auto")}</span><span class="quadrant-copy"><strong>${t("自动分类", "Auto classify")}</strong><small>${t("按标星和截止日期", "Star and due date")}</small></span>${state.q === -1 ? icon("check") : ""}
           </button>
           ${quadrantCard(QUADRANTS[4])}
         </div>
       </section>
       <section class="section details" aria-label="${t("事项属性", "Task details")}">
         <div class="detail-row">
-          <span id="date-label">${t("截止日期", "Due date")}</span>
-          <div class="picker">
-            <button type="button" class="row-action" data-testid="date-pick" aria-labelledby="date-label date-value">
-              <span id="date-value" data-testid="date-value">${esc(dateLabel)}</span>${icon("calendar")}
-            </button>
-          </div>
+          <span class="detail-icon">${icon("folder")}</span><div class="detail-copy"><strong>${t("文件夹", "Folder")}</strong><small data-testid="folder-value">${esc(folderName)}</small></div>
+           <button type="button" class="row-action" data-testid="folder-pick" ${state.folderPending ? "disabled" : ""}>${t("选择", "Choose")}</button>
+           <button type="button" class="clear-action" data-testid="folder-clear" ${state.folder && !state.folderPending ? "" : "disabled"}>${t("根目录", "Root")}</button>
         </div>
         <div class="detail-row">
-          <span id="time-label">${t("时间", "Time")}</span>
-          <div class="picker">
-            <button type="button" class="row-action" data-testid="time-pick" aria-labelledby="time-label time-value" ${state.date ? "" : "disabled"}>
-              <span id="time-value" data-testid="time-value">${esc(timeLabel)}</span>${state.time ? "" : icon("clock")}
-            </button>
-            <button type="button" class="clear-action" data-testid="time-clear" title="${t("清除时间", "Clear time")}" aria-label="${t("清除时间", "Clear time")}" ${state.time ? "" : "disabled hidden"}>${icon("close")}</button>
-          </div>
+          <span class="detail-icon">${icon("calendar")}</span><div class="detail-copy"><strong>${t("截止日期", "Due date")}</strong><small data-testid="date-value">${esc(dateLabel)}</small></div>
+          <button type="button" class="row-action" data-testid="date-pick">${t("选择", "Choose")}</button>
+          <button type="button" class="clear-action" data-testid="date-clear" ${state.date ? "" : "disabled"}>${t("清除", "Clear")}</button>
         </div>
-        <div class="detail-row folder-row">
-          <span id="folder-label">${t("文件夹", "Folder")}</span>
-          <div class="picker">
-            <button type="button" class="row-action" data-testid="folder-pick" aria-labelledby="folder-label folder-value" ${state.folderPending ? "disabled" : ""}>
-              <span id="folder-value" data-testid="folder-value" title="${esc(folderName)}">${esc(folderName)}</span>${state.folder ? "" : icon("chevron")}
-            </button>
-            <button type="button" class="clear-action" data-testid="folder-clear" title="${t("恢复根目录", "Use root folder")}" aria-label="${t("恢复根目录", "Use root folder")}" ${state.folder && !state.folderPending ? "" : "disabled hidden"}>${icon("close")}</button>
-          </div>
+        <div class="detail-row ${state.date ? "" : "is-disabled"}">
+          <span class="detail-icon">${icon("clock")}</span><div class="detail-copy"><strong>${t("截止时间", "Due time")}</strong><small data-testid="time-value">${esc(timeLabel)}</small></div>
+          <button type="button" class="row-action" data-testid="time-pick" ${state.date ? "" : "disabled"}>${t("选择", "Choose")}</button>
+          <button type="button" class="clear-action" data-testid="time-clear" ${state.time ? "" : "disabled"}>${t("清除", "Clear")}</button>
         </div>
       </section>
-      <div class="shortcuts">
-        <button type="button" data-day="0" aria-pressed="${state.date === shortcutDate(0)}">${t("今天", "Today")}</button>
-        <button type="button" data-day="1" aria-pressed="${state.date === shortcutDate(1)}">${t("明天", "Tomorrow")}</button>
-        <button type="button" data-testid="date-clear" aria-pressed="${!state.date}" ${state.date ? "" : "disabled"}>${t("无日期", "No date")}</button>
-      </div>
       <p class="error" data-testid="error" role="alert" ${error ? "" : "hidden"}>${error ? `${icon("alert")}<span>${esc(error)}</span>` : ""}</p>
       <footer class="actions"><button type="button" class="secondary" data-testid="cancel">${t("取消", "Cancel")}</button><button type="button" class="primary" data-testid="save" ${state.submitting || state.folderPending ? "disabled aria-busy=\"true\"" : ""}>${saveLabel}</button></footer>
     </section>`;
@@ -362,10 +319,6 @@ function bind(): void {
   document.querySelector<HTMLElement>("[data-testid=folder-pick]")?.addEventListener("click", () => void pickFolder());
   document.querySelector<HTMLElement>("[data-testid=folder-clear]")?.addEventListener("click", () => { if (!state.folder) return; state.folder = null; state.folderLabel = ""; render(); });
   document.querySelector<HTMLElement>("[data-testid=date-pick]")?.addEventListener("click", () => void pickDate());
-  document.querySelectorAll<HTMLElement>("[data-day]").forEach((button) => button.addEventListener("click", () => {
-    state.date = shortcutDate(Number(button.dataset.day));
-    render();
-  }));
   document.querySelector<HTMLElement>("[data-testid=date-clear]")?.addEventListener("click", () => { state.date = ""; state.time = ""; render(); });
   const timeButton = document.querySelector<HTMLElement>("[data-testid=time-pick]");
   timeButton?.addEventListener("click", () => void pickTime(timeButton));
@@ -375,7 +328,6 @@ function bind(): void {
 }
 
 function init(): void {
-  void initTheme();
   args();
   state.language = nt.context.language === "en" ? "en" : "zh";
   render();
@@ -384,11 +336,13 @@ function init(): void {
     const name = data.folders.find(f => f.id === initial)?.name;
     if (!name || state.folder !== initial) return;
     state.folderLabel = paths(data).get(initial) ?? name;
-    const field = app?.querySelector<HTMLElement>('[data-testid=folder-value]');
-    if (field) field.title = field.textContent = state.folderLabel;
+    const field = app?.querySelector('[data-testid=folder-value]');
+    if (field) field.textContent = state.folderLabel;
   }).catch(() => {});
   nt.on("context", (context) => {
-    state.language = context.language === "en" ? "en" : "zh";
+    // A palette change only updates host CSS variables. Keep the focused input and caret.
+    if (state.language === context.language) return;
+    state.language = context.language;
     render();
   });
   const title = document.querySelector<HTMLInputElement>("#task-title");

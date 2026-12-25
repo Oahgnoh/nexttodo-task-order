@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { assign, folderCounts, group, isCollapsed, listItems, localDay } from "../src/model.ts";
+import { assign, group, isCollapsed, localDay } from "../src/model.ts";
 
 const TODAY = "2026-12-26";
 const base = {
@@ -156,8 +156,6 @@ test("folder scope includes descendants, root is direct-only, and hidden descend
   assert.deepEqual(ids(group(all, new Map(), criteria(), TODAY).groups.flat()), ["parent", "child", "root"]);
   assert.deepEqual(ids(group(all, new Map(), criteria({ folder: "p" }), TODAY).groups.flat()), ["parent", "child"]);
   assert.deepEqual(ids(group(all, new Map(), criteria({ folder: "root" }), TODAY).groups.flat()), ["root"]);
-  const visible = new Map([["p","Work"],["c","Work / Design"]]);
-  assert.deepEqual([...folderCounts(all,visible)], [["p",2],["c",1]]);
 });
 
 test("range and sort criteria are deterministic", () => {
@@ -174,9 +172,6 @@ test("range and sort criteria are deterministic", () => {
   assert.deepEqual(ids(group(all, new Map(), criteria({ range: "none" }), TODAY).groups.flat()), ["undated"]);
   assert.deepEqual(ids(group(all, new Map(), criteria({ sort: "new" }), TODAY).groups.flat()), ["today", "late", "later", "week", "undated"]);
   assert.deepEqual(ids(group(all, new Map(), criteria({ sort: "star" }), TODAY).groups.flat()), ["late", "today", "week", "later", "undated"]);
-  const buckets = group(all,new Map([["today",0],["week",1]]),criteria(),TODAY).groups;
-  assert.deepEqual(ids(listItems(all,buckets,"due")), ["late","today","week","later","undated"]);
-  assert.deepEqual(ids(listItems(all,buckets,"new")), ["undated","later","week","today","late"]);
 });
 
 test("due sorting puts timed tasks before missing or blank times", () => {

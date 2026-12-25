@@ -7,14 +7,6 @@
 </head>
 <body>
   <main id="app" aria-busy="true"></main>
-  <dialog id="search-panel" aria-labelledby="search-label">
-    <div class="search-line">
-      <label id="search-label" for="query"></label>
-      <input id="query" type="search" autocomplete="off" autofocus>
-      <button id="close-search" type="button">×</button>
-    </div>
-    <div id="matches"></div>
-  </dialog>
   <div id="feedback" role="status" hidden></div>
   <script type="module" src="./src/page.ts"></script>
 </body>

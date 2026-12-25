@@ -1,259 +1,180 @@
-/* PULSE: full rail, icon rail, then a bottom switcher inside narrow host pages. */
-* {box-sizing:border-box}
-body {font-variant-numeric:tabular-nums; -webkit-font-smoothing:antialiased}
-#app {--side:clamp(206px,16.4vw,258px); --wall:clamp(24px,2.65vw,50px); --gap:clamp(16px,1.35vw,24px);
-  --pad:clamp(17px,1.5vw,25px); --banner:clamp(90px,11.8vh,126px); --row:clamp(48px,6.18vh,68px);
-  --radius:min(16px,var(--nt-radius,16px)); min-height:100vh; min-height:100dvh; color:var(--ink); background:var(--bg)}
-button,input {color:inherit; font:inherit; min-width:0}
-button {display:inline-flex; align-items:center; justify-content:center; gap:8px; margin:0; padding:0; min-height:44px; line-height:1.4; white-space:nowrap; background:none; box-shadow:none; border:0; border-radius:9px; cursor:pointer; transition:color .16s,background .16s; -webkit-tap-highlight-color:transparent}
-button:focus-visible,input:focus-visible {outline:2px solid var(--brand); outline-offset:1px; z-index:1}
-svg {display:block; flex:none; pointer-events:none}
-.io {width:19px; height:19px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round}
-.text,.folder span,.date span,.folders button span,.chip span {min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
-.rail {position:fixed; left:0; top:0; height:100vh; height:100dvh; z-index:3; width:var(--side); padding:clamp(20px,3.7vh,45px) 16px 24px; display:flex; flex-direction:column; overflow:auto; scrollbar-width:thin; background:var(--sidebg); border-right:1px solid var(--line)}
-.rail>* {flex:none}
-.identity {gap:10px; padding:0 9px; justify-content:flex-start; min-height:38px}
-.identity svg {width:34px; height:34px; color:var(--brand)}
-.identity strong {font-size:1.375em; letter-spacing:.045em; font-weight:700}
-.identity small {font:italic 750 10px/1.1 monospace; letter-spacing:.12em; color:var(--brand); border:1px solid color-mix(in srgb,var(--brand) 28%,transparent); padding:3px 5px 2px; border-radius:4px; transform:skewX(-6deg)}
-.identity:lang(en) small {display:none}
-.identity:lang(en) strong {font-size:1.16em; letter-spacing:0}
-.search {color:var(--sub); font-size:.825em}
-.rail .search {margin-top:clamp(20px,4vh,40px); background:var(--well); border:1px solid var(--line); padding:0 11px; min-height:40px; gap:10px; justify-content:flex-start}
-.search kbd {background:var(--paper); border:1px solid var(--line); color:var(--sub); margin-left:auto; font:inherit; font-size:11px; line-height:18px; min-width:19px; border-radius:5px}
-.rail-label {padding:0 12px; margin:clamp(23px,4vh,48px) 0 13px; font-size:.75em; letter-spacing:.08em; color:var(--sub)}
-.navigation,.folders {display:flex; flex-direction:column; gap:5px}
-.rail .folders {flex:0 1 auto; min-height:82px; max-height:42vh; margin:22px 0; overflow:auto; scrollbar-width:thin}
-.rail .folders .rail-label {position:sticky; top:0; margin:0; z-index:1; justify-content:space-between; background:var(--sidebg); border-radius:0}
-.rail-label .io {width:15px}
-.nav-link,.folders button {font-size:.9em; font-weight:450; color:var(--mid); padding:0 14px; gap:13px; letter-spacing:.018em; justify-content:flex-start; flex:none}
-.nav-link[aria-pressed=true],.folders button[aria-pressed=true],.chip,.toolbar>button[aria-pressed=true] {background:var(--mint); color:var(--brand); font-weight:600}
-.nav-link[data-act=matrix][aria-pressed=true] .io {fill:currentColor; stroke-width:1}
-.folders button:not(.rail-label) {min-height:39px}
-.folders button:not(.rail-label) .io {color:var(--folder); fill:color-mix(in srgb,var(--folder) 11%,transparent)}
-.nav-link b,.folders b,.heading b {font-size:12px; line-height:20px; min-width:20px; border-radius:6px; padding:0 5px; font-weight:550; background:var(--well); margin-left:auto}
-.folders b {background:none; color:var(--sub)}
-.rail .progress {display:grid; grid-template-columns:1fr auto; justify-content:stretch; text-align:left; gap:13px; margin-top:auto; border:1px solid var(--line); padding:16px; font-size:.82em; border-radius:14px; background:linear-gradient(125deg,color-mix(in srgb,var(--brand) 4%,var(--paper)),var(--paper) 75%)}
-.rail .progress[aria-pressed=true] {border-color:var(--brand)}
-.progress b {font-size:1.3em; font-weight:650; color:var(--brand); text-align:right; line-height:1.1}
-.progress i {grid-column:1/-1; height:20px; background:linear-gradient(90deg,var(--brand) var(--pct),color-mix(in srgb,var(--hint) 28%,transparent) var(--pct)); mask:repeating-linear-gradient(to right,currentColor 0 2.7%,transparent 2.7% 4%); border-radius:2px}
-.progress strong {font-weight:500; color:var(--mid); letter-spacing:.07em}
-.progress .io {height:15px; width:15px; color:var(--sub); justify-self:end}
-.workspace {margin-left:var(--side); padding:clamp(24px,3.7vh,45px) max(var(--wall),calc((100% - var(--side) - 1370px) / 2)) 30px}
-.top,.toolbar,.ranges,.summary,.row,.meta,.date,.folder,.heading,.search-line {display:flex; align-items:center; min-width:0}
-.top {gap:18px}
-h1 {font-size:clamp(1.6em,2vw,2.15em); font-weight:680; letter-spacing:.014em; line-height:1.3; margin:0}
-.today {color:var(--sub); border-left:1px solid var(--line); padding-left:19px; font-size:.875em; white-space:nowrap}
-.top [data-act=theme],.top .search {width:44px; color:var(--mid)}
-.wide .top [data-act=theme],.narrow .top .search {margin-left:auto}
-.top .io {width:20px; height:20px}
-.primary {background:var(--lime); color:var(--on-lime); font-size:.89em; font-weight:650; padding:0 18px; gap:6px; border-radius:10px}
-.primary .io {width:18px; height:18px; stroke-width:2.3}
-.toolbar {min-height:clamp(74px,9.15vh,99px); gap:11px}
-.ranges {gap:6px; margin-right:auto}
-.ranges button {font-size:.875em; color:var(--sub); min-height:36px; padding:0 16px; border-radius:8px}
-.ranges [aria-pressed=true] {background:var(--faint); color:var(--ink); font-weight:600}
-.light .ranges [aria-pressed=true] {background:var(--paper)}
-.toolbar>button {border-radius:8px; padding:0 12px; font-size:.85em; min-height:36px; gap:7px; color:var(--mid); border:1px solid var(--line)}
-.toolbar .io {width:17px; height:17px}
-.chip {font-size:.82em; margin-bottom:14px; padding:0 12px; min-height:34px; max-width:100%}
-.chip .io {width:15px}
+@import './quadrants.css';
 
-/* One cached light sculpture per quadrant; the band stays readable in either theme. */
-[data-color="0"] {--dot:var(--q0); --spectrum:var(--coral)}
-[data-color="1"] {--dot:var(--q1); --spectrum:var(--blue)}
-[data-color="2"] {--dot:var(--q2); --spectrum:var(--aqua)}
-[data-color="3"] {--dot:var(--q3); --spectrum:var(--violet)}
-[data-color="4"] {--dot:var(--sub)}
-.board {display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:var(--gap)}
-.board.single,.narrow .board {grid-template-columns:minmax(0,1fr)}
-.panel,.sheet {position:relative; min-width:0; overflow:hidden; border-radius:var(--radius); border:1px solid var(--line); background:var(--paper); box-shadow:0 4px 14px color-mix(in srgb,var(--night) 6%,transparent)}
-.panel.folded {align-self:start}
-.panel header {position:relative; isolation:isolate; display:flex; align-items:center; height:var(--banner); overflow:hidden; padding-inline:var(--pad); background:radial-gradient(ellipse 49% 150% at 72% 20%,color-mix(in srgb,var(--spectrum) 14%,var(--graphite)),var(--graphite)); border-bottom:1px solid color-mix(in srgb,var(--snow) 5%,transparent)}
-.panel header:before,.panel header:after {position:absolute; content:""; inset:0; pointer-events:none}
-.panel header:before {z-index:-2; background:radial-gradient(color-mix(in srgb,var(--snow) 28%,transparent) .73px,transparent 1.05px) 0 0/13px 13px; mask:linear-gradient(90deg,transparent 22%,currentColor 80%,transparent)}
-.panel header:after {z-index:-1; background:linear-gradient(90deg,var(--graphite) 17%,transparent 62%),linear-gradient(0deg,color-mix(in srgb,var(--graphite) 35%,transparent),transparent 15%)}
-.sculpture {position:absolute; top:50%; right:1.8%; width:57%; height:118%; z-index:-2; transform:translateY(-50%); mask:linear-gradient(90deg,transparent,currentColor 15%,currentColor 85%,transparent); pointer-events:none}
-.single .sculpture {width:min(60%,485px)}
-.band {gap:14px; color:var(--snow); text-align:left; white-space:normal; max-width:calc(100% - 44px)}
-.glyph {display:grid; place-items:center; height:43px; width:43px; border:1px solid color-mix(in srgb,var(--spectrum) 22%,transparent); border-radius:13px; color:var(--spectrum); flex:none; background:linear-gradient(135deg,color-mix(in srgb,var(--spectrum) 21%,var(--graphite)),color-mix(in srgb,var(--spectrum) 6%,var(--graphite)))}
-.glyph .io {width:23px; height:23px; stroke-width:1.85; filter:drop-shadow(0 0 5px color-mix(in srgb,var(--spectrum) 38%,transparent))}
-.copy {display:flex; flex-direction:column; gap:5px; align-items:flex-start; text-shadow:0 1px 3px var(--night)}
-.heading {gap:9px; font-size:clamp(1.14em,1.38vw,1.38em); font-weight:680; line-height:1.3; letter-spacing:.025em}
-.heading b {color:var(--spectrum); background:color-mix(in srgb,var(--spectrum) 13%,var(--graphite)); text-align:center; text-shadow:none}
-.hint {font-size:.765em; color:color-mix(in srgb,var(--snow) 68%,var(--graphite)); letter-spacing:.045em}
-.expand {position:absolute; right:5px; top:5px; width:44px; height:44px; color:var(--snow)}
-.expand .io {background:color-mix(in srgb,var(--night) 76%,transparent); border:1px solid color-mix(in srgb,var(--snow) 11%,transparent); border-radius:8px; padding:6px; width:29px; height:29px; backdrop-filter:blur(8px)}
+#app, #feedback {font:inherit; font-variant-numeric:tabular-nums}
+#feedback {--small:var(--nt-radius-button,10px)}
+#app *, #feedback, #feedback * {box-sizing:border-box}
+#app {box-sizing:border-box; max-width:1380px; margin:auto; padding:0 var(--nt-card-margin,16px) 28px}
+#app.narrow {max-width:610px}
+#app button, #feedback button {
+  display:inline-flex; justify-content:center; align-items:center; gap:7px; margin:0; padding:0 10px;
+  min-height:44px; min-width:0; font:inherit; line-height:1.4; color:inherit; border:0; background:none;
+  box-shadow:none; border-radius:var(--small); cursor:pointer; -webkit-tap-highlight-color:transparent;
+}
+#app button:focus-visible, #feedback button:focus-visible {outline:2px solid var(--nt-primary); outline-offset:1px; z-index:1}
+#app svg {display:block; flex:none}
 
-/* Row actions retain independent touch and keyboard targets. */
-.stack {padding:3px var(--pad) 0}
-.row {position:relative; min-height:var(--row); margin-inline:-11px; border-radius:9px; user-select:none; -webkit-user-select:none}
-.row+.row:before,.quick:before {position:absolute; content:""; top:0; height:1px; left:11px; right:11px; background:var(--faint)}
+/* One control strip on desktop. On phones, actions precede the range switch. */
+.controls,.top,.toolbar,.ranges,.tools,#app header,.copy,.row,.task-title,.meta,.meta>span {display:flex; align-items:center; min-width:0}
+.controls {flex-wrap:wrap; justify-content:space-between; gap:12px; padding:12px 0 14px; font-size:.9em}
+.wide .top {margin-left:auto}
+.top {flex:none; gap:8px}
+.toolbar {gap:clamp(10px,1.4vw,22px)}
+.controls button {white-space:nowrap}
+.ranges {flex:none; gap:2px}
+#app .ranges button {padding:0; color:var(--muted)}
+#app .ranges button span {width:100%; padding:8px clamp(9px,1.1vw,16px); border-radius:var(--small)}
+#app .ranges [aria-pressed=true] span {background:var(--selected); color:var(--on-selected); font-weight:600}
+.tools {color:var(--muted)}
+#app .tools button:not([data-act=folder]), #app header button {width:44px; padding:0; flex:none}
+#app .tools [data-act=folder] {max-width:clamp(115px,15vw,220px); min-width:44px}
+.tools [data-act=folder] span, .task-title .text,.meta span span {overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0}
+.tools [data-act=folder] .io:last-child {width:14px}
+#app .progress {color:var(--muted); padding:0 7px; gap:7px}
+.progress svg {width:21px; height:21px; transform:rotate(-90deg)}
+.progress strong {color:var(--ink); font-weight:600; letter-spacing:.01em}
+#app .tray-btn {padding:0 11px; background:var(--paper); font-weight:500; box-shadow:var(--nt-card-edge)}
+.badge {flex:none; font-size:.85em; font-weight:500; color:var(--muted); line-height:1.4}
+.tray-btn .badge {padding:1px 6px; border-radius:var(--nt-radius-small,8px); background:var(--soft)}
+#app .primary {color:var(--nt-on-primary); background:var(--nt-primary); padding:0 16px; font-weight:600}
+.primary .io {width:21px; height:21px; stroke-width:2}
+#app :is(.progress,.tools button,.tray-btn):is([aria-pressed=true],[aria-expanded=true],.selected),#app .chip {
+  color:var(--on-selected); background:var(--selected);
+}
+#app .chip {margin:0 0 12px; font-size:.85em; max-width:100%; overflow-wrap:anywhere}
+.chip .io {width:16px}
+
+/* The quadrant, not the individual task, is the card. */
+.board {display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:clamp(10px,calc(2 * var(--nt-space,8px)),20px)}
+.board.single {grid-template-columns:minmax(0,1fr); max-width:900px; margin:auto}
+.panel,.tray,.tiles {
+  position:relative; min-width:0; background:var(--paper); border-radius:var(--radius);
+  box-shadow:var(--nt-card-edge,0 0 0 1px var(--rule));
+  -webkit-backdrop-filter:var(--nt-card-backdrop,none); backdrop-filter:var(--nt-card-backdrop,none);
+}
+.panel,.tray {display:flex; flex-direction:column; padding:0 8px 5px}
+#app header {min-height:62px; padding:7px 0 7px 6px; color:var(--muted)}
+.copy {flex:1; flex-direction:column; align-items:flex-start; gap:2px; margin:0 8px 0 10px; text-align:left}
+.title-line {display:flex; align-items:center; gap:8px; width:100%; min-width:0}
+.title {overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:600; line-height:1.35; color:var(--ink)}
+.hint {overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--muted); font-size:.76em; line-height:1.35; max-width:100%}
+#app header [data-act=add] .io {width:21px; height:21px}
+#app header [data-act=zoom] .io {width:17px; height:17px}
+.stack {display:flex; flex-direction:column; flex:1; min-width:0}
+.wide .panel .stack,.tray .stack {border-top:1px solid var(--rule)}
+.row {min-height:60px; padding-block:var(--nt-space,8px); border-radius:var(--nt-radius-small,10px); user-select:none; -webkit-user-select:none; position:relative}
+.row+.row:before {content:""; position:absolute; inset:0 8px auto calc(3 * var(--nt-separator-inset,16px)); height:1px; background:var(--rule)}
 .row[draggable=true] {cursor:grab}
-.row.targeted {background:var(--mint); box-shadow:inset 0 0 0 2px color-mix(in srgb,var(--brand) 46%,transparent)}
-.complete,.move,.star {flex:none; width:44px; height:44px; color:var(--hint)}
-.circle {width:18px; height:18px; border:1.6px solid color-mix(in srgb,var(--hint) 80%,var(--paper)); border-radius:50%; display:grid; place-items:center; color:transparent}
-.circle .io {width:12px; height:12px; stroke-width:2.8}
+.row.targeted {background:var(--nt-primary-container); box-shadow:inset 0 0 0 2px color-mix(in srgb,var(--nt-primary) 42%,transparent)}
+#app .complete, #app .move {width:44px; flex:none; padding:0}
+.circle {width:19px; height:19px; border:1.8px solid var(--nt-outline); color:transparent; display:grid; place-items:center; border-radius:50%}
+#app:not(.compact) .circle {transform:translateY(-.6em)}
+.circle .io {width:12px; height:12px; stroke-width:2.6}
 .waiting .circle {border-style:dashed}
-.waiting .row-main,.done .row-main {color:var(--sub)}
+.waiting .task-title,.done .task-title {color:var(--muted)}
+.task-title small {font-size:.78em; flex:none; color:var(--muted)}
 .done .text {text-decoration:line-through}
-.done .circle {color:var(--paper); background:var(--brand); border-color:var(--brand)}
-.row-main {font-size:.94em; font-weight:420; text-align:left; justify-content:flex-start; letter-spacing:.008em; line-height:1.55; min-width:0; overflow:hidden}
-.row-main small {font-size:.76em}
-.star {width:32px}
-.star .io {width:15px; height:15px}
-.star[aria-pressed=true] {color:var(--sun)}
-.star[aria-pressed=true] .io {fill:currentColor; stroke-width:1.35}
-.meta {margin-left:auto; gap:15px; font-size:.78em; color:var(--sub); white-space:nowrap; padding-left:4px; flex:none; max-width:42%}
-.meta .io {width:15px; height:15px}
-.date,.folder {gap:6px}
-.date.late {color:var(--red)}
-.move {margin-left:2px}
-.move .io {width:18px; stroke-width:2.9}
-.move.pinned {color:var(--dot,var(--sub))}
-.move.pinned .io {width:16px; stroke-width:1.75}
-.quick,.empty,.more {font-size:.86em; color:var(--sub); gap:11px; min-height:var(--row)}
-.quick {margin:0 var(--pad); position:relative; width:calc(100% - 2 * var(--pad)); justify-content:flex-start}
-.quick:before {left:0; right:0}
-.quick .io {width:21px; height:21px}
-.empty,.more {width:100%; white-space:normal; padding:4px 12px}
-.empty {min-height:calc(var(--row) * 2)}
-.compact .row {min-height:44px}
-.compact .move {margin-left:auto}
-.sheet .meta,.single .meta {max-width:55%; gap:22px}
-.sheet .folder,.single .folder {width:clamp(90px,15vw,210px)}
-.sheet .date,.single .date {width:132px; justify-content:flex-end}
-.tag {display:inline-block; padding:4px 8px; border-radius:7px; background:color-mix(in srgb,var(--dot) 11%,var(--paper)); color:var(--dot); font-size:12px; flex:none; white-space:nowrap}
-.dragging {opacity:.36}
-#app .drop-target {box-shadow:inset 0 0 0 2px var(--dot,var(--brand)); background:var(--mint)}
+.done .circle {color:var(--nt-on-primary); background:var(--nt-primary); border-color:var(--nt-primary)}
+#app .row-main {flex:1; display:block; padding:0 4px; text-align:left; border-radius:5px; white-space:normal}
+.task-title {font-weight:var(--nt-font-weight,400); font-size:1em; gap:7px; line-height:1.45}
+.star {width:14px; height:14px; color:var(--nt-color-amber,var(--nt-warn)); fill:currentColor}
+.meta {font-size:.8em; gap:7px; color:var(--muted); margin-top:3px; line-height:1.4}
+.meta>span {gap:5px; min-width:0}
+.meta .io {width:13px; height:13px}
+.meta i {width:3px; height:3px; flex:none; border-radius:50%; background:var(--nt-outline)}
+.meta .date {max-width:70%; flex-shrink:0}
+.meta .late {color:var(--nt-error)}
+#app .move {color:var(--nt-outline)}
+#app .move.pinned {color:var(--accent)}
+.pinned .io {width:17px; height:17px}
+.grip {stroke-width:3.3}
+.wide .grip {width:18px; height:18px}
+#app .empty {width:100%; flex:1; min-height:94px; color:var(--muted); font-size:.9em}
+#app .more {color:var(--accent); font-size:.88em}
+.compact .row {min-height:44px; padding-block:1px}
+.tray {margin-bottom:16px}
+#app .tray header {min-height:54px; gap:10px}
+.tray header strong {color:var(--ink); flex:none; font-weight:600}
+.tray .hint {margin-right:auto}
+.wide .tray .stack {display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); column-gap:18px}
+.wide .tray .row:nth-child(2):before {display:none}
+.tray .empty,.tray .more {grid-column:1/-1}
+#app .tray .empty {min-height:56px}
+.dragging {opacity:.4}
+#app .drop-target {box-shadow:inset 0 0 0 2px var(--tone); background:color-mix(in srgb,var(--tone) 10%,var(--paper))}
+#feedback:not([hidden]) {position:fixed; z-index:5; bottom:16px; left:50%; transform:translateX(-50%); width:max-content; max-width:95vw; display:flex; align-items:center; gap:20px; color:var(--nt-on-inverse-surface); background:var(--nt-inverse-surface); border-radius:var(--small); padding:4px 10px 4px 18px; box-shadow:var(--nt-card-edge); font-size:.91em}
+#feedback button {color:var(--nt-inverse-primary); flex:none}
+.failure {padding:25px 0; text-align:center}
+#app .failure button {color:var(--nt-primary)}
 
-/* Search and reversible changes. */
-#search-panel {color:var(--ink); background:var(--paper); border:1px solid var(--line); padding:0; border-radius:18px; width:min(550px,94vw); max-height:80vh; margin:10vh auto auto}
-#search-panel::backdrop {background:color-mix(in srgb,var(--night) 60%,transparent); backdrop-filter:blur(4px)}
-.search-line {gap:10px; border-bottom:1px solid var(--line); padding:10px 14px 10px 20px}
-.search-line label {font-size:.85em; color:var(--sub); flex:none}
-.search-line input {background:none; outline:0; border:0; flex:1; height:44px}
-#close-search {font-size:24px; width:44px; flex:none}
-#matches {padding:8px; overflow:auto; max-height:56vh}
-#matches button {width:100%; justify-content:space-between; padding:9px 12px; text-align:left; font-size:.91em}
-#matches small {display:block; color:var(--sub); margin-top:3px; text-overflow:ellipsis; overflow:hidden}
-#matches p {color:var(--sub); text-align:center}
-#feedback:not([hidden]) {position:fixed; z-index:5; bottom:20px; left:50%; transform:translateX(-50%); width:max-content; max-width:95vw; display:flex; align-items:center; gap:20px; background:var(--graphite); color:var(--snow); border:1px solid var(--hint); border-radius:13px; padding:4px 16px 4px 18px; box-shadow:var(--nt-card-edge); font-size:.9em}
-#feedback button {color:var(--lime); flex:none}
-.failure {text-align:center; padding:30px 12px}
-.failure button {color:var(--brand)}
+/* Phone: keep the four switches visible, with one list below the selection. */
+.narrow .controls {display:grid; grid-template-columns:minmax(0,1fr); gap:6px; padding:4px 0 8px; container:actions / inline-size}
+.narrow .top {gap:6px}
+#app.narrow .progress {padding:0; margin-right:auto; gap:6px}
+#app.narrow .tray-btn {padding:0 10px; gap:6px}
+#app.narrow .primary {width:44px; flex:none; padding:0; border-radius:50%}
+.narrow .primary span {display:none}
+.narrow .toolbar {gap:6px}
+.narrow .ranges {flex:1}
+#app.narrow .ranges button {flex:1 0 auto}
+#app.narrow .ranges button span {padding-inline:5px}
+.tiles {display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:4px; margin-bottom:12px; padding:5px; container:switches / inline-size}
+#app .tile {min-height:44px; justify-content:flex-start; gap:7px; padding:4px 9px; border-radius:var(--nt-radius-small,10px); white-space:nowrap}
+.tile .glyph {width:20px; height:20px; border:0; background:transparent}
+.tile .glyph .io {width:18px; height:18px}
+.tile .copy {display:flex; flex-direction:row; align-items:center; gap:0; margin:0}
+.tile .title-line {width:auto}
+.tile .title {display:block; font-size:.86em; line-height:1.35; overflow-wrap:anywhere}
+.tile .hint {display:none}
+.tile .badge {margin-left:auto; padding:0; min-width:1ch; background:none; font-size:.9em; font-weight:600; color:var(--muted)}
+#app .tile[aria-pressed=true] {background:var(--tint)}
+.tile[aria-pressed=true] :is(.title,.badge) {color:var(--accent)}
+.narrow .panel {padding:2px 3px}
+#app .mobile-add {align-self:flex-start; min-height:48px; color:var(--nt-primary); font-size:.94em; padding:0 12px; gap:17px}
+
+/* Keep longer labels intact when large counts or the user's type size need more room. */
+@container actions (max-width:22em) {
+  .progress-label span,#app .tray-btn .io {display:none}
+}
+@container switches (max-width:22em) {
+  #app .tiles:is(.many,:lang(en)) .tile {gap:5px; padding-inline:6px}
+  .tiles:is(.many,:lang(en)) .title {font-size:.78em}
+  .tiles:is(.many,:lang(en)) .badge {font-size:.8em}
+}
+
 @media (hover:hover) {
-  .row:not(.dragging):hover,#matches button:hover,button:is(.nav-link,.search,.progress,[data-act=theme],.toolbar>button,[data-act=collection],.ranges button):not([aria-pressed=true]):hover {background:var(--hover)}
-  .move:hover,.star:hover,.row-main:hover,.more:hover,.empty:hover,.quick:hover {color:var(--dot,var(--brand))}
-  .row:not(.done) .complete:hover .circle {color:var(--dot,var(--brand)); border-color:currentColor}
-  .star[aria-pressed=false]:not(:focus-visible) {opacity:0}
-  .row:hover .star {opacity:1}
-  .primary:hover {filter:brightness(1.08)}
-  .band:hover .heading {color:var(--spectrum)}
+  #app :is(.tools,header) button:hover,#app :is(.progress,.more,.empty,.mobile-add,.move):hover,.row:not(.dragging):hover {background:var(--nt-press)}
+  #app :is(.ranges,.tools,header) button:hover,#app .move:hover {color:var(--ink)}
+  #app .tray-btn:not([aria-expanded=true]):hover,#app .tile[aria-pressed=false]:hover {background:var(--nt-press)}
+  #app .primary:hover {background:color-mix(in srgb,var(--nt-primary) 90%,var(--nt-on-primary))}
+  .row:not(.done) .complete:hover .circle {color:var(--accent); border-color:var(--accent); background:var(--tint)}
 }
-@media (hover:hover) and (prefers-reduced-motion:no-preference) {
-  .sculpture {transition:transform .42s ease-out}
-  .panel:hover .sculpture {transform:translate3d(var(--mx,0px),calc(-50% + var(--my,0px)),0) scale(1.035)}
+@media (max-width:1030px) {
+  .wide .controls {font-size:.85em; gap:8px}
+  .wide .toolbar,.wide .top {gap:7px}
+  #app.wide .primary {padding-inline:11px}
+  #app.wide .tray-btn {padding-inline:9px}
+  #app.wide .tools [data-act=folder] {width:44px; padding:0}
+  #app.wide .tools [data-act=folder] :is(span,.io:last-child) {display:none}
+  .wide .panel {padding-inline:6px}
+  .wide .copy {margin-left:8px}
 }
-@media (max-width:1280px) {
-  #app {--side:202px; --gap:16px; --wall:26px; --pad:17px}
-  .rail {padding-inline:14px}
-  .task-title,.row-main {font-size:.91em}
-  .meta {font-size:.76em}
-  .glyph {width:39px; height:39px; border-radius:11px}
-  .band {gap:11px}
-  .sculpture {height:110%; right:1%}
-  .identity small {font-size:9px}
+@media (max-width:880px) {
+  .wide .progress-label,.wide .primary span {display:none}
+  #app.wide .primary {width:44px; padding:0}
+  #app.wide .ranges button span {padding-inline:8px}
+  .wide .row {min-height:58px}
 }
-@media (max-height:775px) {
-  #app.wide {--row:45px; --banner:82px; --gap:15px}
-  .wide .workspace {padding-top:22px; padding-bottom:20px}
-  .wide .toolbar {min-height:68px}
-  .rail {padding-block:22px 18px}
-  .rail .search {margin-top:24px}
-  .rail-label {margin-block:22px 10px}
-  .rail .folders {margin-block:12px}
-  .folders button:not(.rail-label) {min-height:35px}
+@media (max-width:370px) {
+  #app.narrow {padding-inline:min(10px,var(--nt-card-margin,10px))}
+  .narrow .controls {font-size:.84em}
+  #app.narrow .tray-btn .io {display:none}
+  .narrow .tiles {gap:3px; padding:3px}
+  #app .tile {padding-inline:6px; gap:5px}
+  .tile .title {font-size:.8em}
+  .tile .glyph {width:18px}
+  .tile .glyph .io {width:17px; height:17px}
 }
-@media (max-width:1060px) {
-  #app.wide {--side:76px; --wall:21px}
-  .rail {padding-inline:10px; align-items:center}
-  .rail .identity {padding:0}
-  .rail :is(.identity strong,.identity small,.rail-label,.folders,.nav-link b,.nav-link span,.search span,kbd,.progress span,.progress strong,.progress i,.progress .io) {display:none}
-  .rail .navigation {margin-top:28px; gap:9px}
-  .rail :is(.search,.nav-link,.progress) {width:44px; min-height:44px; padding:0; display:flex; justify-content:center; align-items:center}
-  .rail .progress {border-radius:50%}
-  .rail .progress b {font-size:1em}
-  .date .io {display:none}
-}
-@media (max-width:960px) {
-  #app.wide {--wall:15px; --gap:13px; --pad:14px; --banner:83px}
-  .glyph {width:32px; height:32px}
-  .glyph .io {width:19px; height:19px}
-  .heading {font-size:1.03em; gap:6px}
-  .hint {font-size:.69em}
-  .sculpture {height:98%; right:0; width:54%}
-  .meta {font-size:.73em}
-  .row-main {font-size:.88em}
-  .band {gap:9px}
-  .star {width:27px}
-  .date {gap:0}
-}
-#app.narrow {--side:0px; --wall:15px; --row:50px; --pad:16px; --banner:84px; --radius:15px; --gap:16px}
-.narrow .workspace {padding:0 var(--wall) calc(88px + env(safe-area-inset-bottom))}
-.narrow .navigation {position:fixed; bottom:0; left:0; right:0; flex-direction:row; z-index:4; padding:6px 0 calc(6px + env(safe-area-inset-bottom)); border-top:1px solid var(--line); background:var(--sidebg)}
-.narrow .nav-link {flex-direction:column; position:relative; min-height:48px; padding:0; gap:4px; flex:1; justify-content:center; color:var(--sub); font-size:.71em}
-.narrow .nav-link[aria-pressed=true] {background:none; color:var(--brand)}
-.narrow .nav-link b {position:absolute; left:calc(50% + 9px); top:0; line-height:16px; min-width:16px; font-size:10px; padding:0 4px}
-.narrow .top {gap:2px; min-height:60px; border-bottom:1px solid var(--line)}
-.narrow .identity {padding:0; gap:7px; font-size:.91em}
-.narrow .identity svg {width:27px; height:28px}
-.narrow .primary {min-height:38px; padding:0 12px; font-size:.83em; gap:4px}
-.narrow .search :is(span,kbd),.narrow .toolbar>button span,.narrow .progress :is(b,svg) {display:none}
-.summary {justify-content:space-between; padding-top:8px}
-.summary h1 {font-size:1.3em}
-.summary .progress {font-size:.77em; color:var(--sub); gap:6px}
-.summary .progress[aria-pressed=true] {color:var(--brand)}
-.summary .progress i {order:-1; width:18px; height:18px; border-radius:50%; background:conic-gradient(var(--brand) var(--pct),var(--line) var(--pct)); mask:radial-gradient(circle,transparent 45%,currentColor 47%)}
-.narrow .toolbar {min-height:60px; gap:3px; padding-bottom:7px}
-.narrow .toolbar>button {width:40px; min-height:40px; padding:0; flex:none}
-.narrow .ranges {gap:2px; flex:1; max-width:340px}
-.narrow .ranges button {font-size:.82em; flex:1 0 auto; padding:0 6px; min-height:36px}
-.narrow .band {gap:10px}
-.narrow .glyph {width:36px; height:36px; border-radius:10px}
-.narrow .heading {font-size:1.12em; gap:7px}
-.narrow .hint {font-size:.72em}
-.narrow .sculpture {width:56%; right:0; height:110%}
-.narrow .row {margin-inline:-12px}
-.narrow .sheet .row {flex-wrap:wrap; min-height:70px; padding:6px 43px 8px 44px; align-content:center}
-.narrow .sheet .row-main {min-height:34px; max-width:calc(100% - 32px)}
-.narrow .sheet :is(.complete,.move) {position:absolute; top:5px}
-.narrow .sheet .complete {left:0}
-.narrow .sheet .move {right:0}
-.narrow .sheet .meta {flex:1 0 100%; max-width:100%; gap:8px; padding-left:0}
-.narrow .sheet .folder,.narrow .sheet .date {width:auto}
-.narrow .single .folder {display:none}
-.narrow .single .date {width:auto}
-.narrow .single .meta {max-width:42%}
-.narrow .tag {font-size:.92em; padding:2px 5px}
-.narrow .quick {min-height:45px}
-.narrow + dialog + #feedback {bottom:calc(75px + env(safe-area-inset-bottom))}
-@media (max-width:390px) {
-  #app.narrow {--wall:12px; --pad:13px}
-  .narrow .ranges button {font-size:.77em; padding-inline:3px; letter-spacing:0}
-  .narrow .heading {font-size:1.02em}
-  .narrow .glyph {width:33px; height:33px}
-  .narrow .top {gap:0}
-  .narrow .row-main {font-size:.86em}
-  .narrow .meta {font-size:.7em}
-  .narrow .identity:lang(en) strong {font-size:1em}
-}
-@media (max-width:359px) {
-  .narrow .identity:lang(en) strong {display:none}
-  .narrow .ranges button {font-size:.735em; padding-inline:2px}
-  .narrow .ranges {gap:0}
-  .narrow .toolbar {gap:2px}
-  .narrow .heading {font-size:.95em; gap:4px}
-  .narrow .band {gap:7px}
-  .narrow .top .primary {padding:0 8px}
+@media (max-width:318px) {
+  .narrow .progress-label,.tile .glyph {display:none}
+  #app.narrow .ranges button span {padding-inline:2px}
 }

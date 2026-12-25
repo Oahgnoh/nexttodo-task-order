@@ -217,27 +217,3 @@ export function group(
   for (const bucket of groups) bucket.sort((a, b) => compareItems(a, b, criteria.sort, order));
   return { groups, counts, total, completed };
 }
-
-/** List view uses the matrix's filtered items with a single global sort order. */
-export function listItems(data: Data, groups: Item[][], sort: Criteria['sort']): Item[] {
-  const order = new Map(data.tasks.map((t, i) => [t.id, i]));
-  return groups.flat().sort((a, b) => compareItems(a, b, sort, order));
-}
-
-/** Folder shortcuts count open tasks in each subtree regardless of current filters. */
-export function folderCounts(data: Data, visible: ReadonlyMap<string, string>) {
-  const parents = new Map(data.folders.map(f => [f.id, f.parent_id]));
-  const direct = new Map<string, number>();
-  for (const item of data.tasks) {
-    if (isDone(item) || item.dropped || item.paused || item.status === 'dropped' || item.status === 'paused') continue;
-    if (item.folder_id) direct.set(item.folder_id, (direct.get(item.folder_id) ?? 0) + 1);
-  }
-  const counts = new Map<string, number>();
-  for (const [id, n] of direct) {
-    // paths() excludes hidden subtrees and cycles.
-    for (let f: string | null | undefined = id; f && visible.has(f); f = parents.get(f)) {
-      counts.set(f, (counts.get(f) ?? 0) + n);
-    }
-  }
-  return counts;
-}
