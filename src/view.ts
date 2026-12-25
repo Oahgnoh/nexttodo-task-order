@@ -2,6 +2,8 @@ import { group, localDay, type Criteria, type Item, type Q } from './model';
 import { escape as esc, tr } from './shared';
 import { paths, type readBoard } from './store';
 import symbols from './symbols.svg?raw';
+import brandIcon from '../icon.svg?raw';
+import { name as pluginName } from '../plugin.json';
 
 export type Board = Awaited<ReturnType<typeof readBoard>>;
 export type View = {
@@ -85,7 +87,7 @@ export function paint(root: HTMLElement, board: Board, view: View) {
   }
   function panel(i: number) {
     if (selection !== null && selection !== i) return '';
-    const zoom = selection === null ? tr('展开此象限', 'Expand quadrant') : tr('返回四象限', 'All quadrants');
+    const zoom = selection === null ? tr('展开此象限', 'Expand quadrant') : tr('查看全部象限', 'All quadrants');
     return `<section class="panel" data-q="${i}" aria-label="${names[i]}">
       ${narrow ? '' : `<header>${head(i)}<button data-act="add" ${label(`${addLabel()} · ${names[i]}`)}>${icon('plus')}</button><button data-act="zoom" ${label(zoom)}>${icon(selection === null ? 'expand' : 'shrink')}</button></header>`}
       <div class="stack">${stack(i)}</div>
@@ -95,7 +97,7 @@ export function paint(root: HTMLElement, board: Board, view: View) {
   root.className = `${narrow ? 'narrow' : 'wide'}${compact ? ' compact' : ''}`;
   root.innerHTML = `${symbols}
     <div class="top">
-      <div class="overview">${narrow ? `<span class="mark" aria-hidden="true">${hints.map((_,i) => `<i data-q="${i}"></i>`).join('')}</span><strong>${tr('四象限', 'Priorities')}</strong>` : progress}</div>
+      <div class="overview">${narrow ? `<span class="mark" aria-hidden="true">${brandIcon}</span><strong>${esc(tr(pluginName.zh, pluginName.en))}</strong>` : progress}</div>
       <button class="tray-btn" data-act="inbox" aria-expanded="${view.inbox}">${icon('inbox')}${names[4]}${badge(4)}</button>
       <button class="primary" data-act="add" ${label(addLabel())}>${icon('plus')}${narrow ? '' : addLabel()}</button>
     </div>

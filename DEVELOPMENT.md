@@ -1,6 +1,8 @@
-# 四象限开发说明
+# 事序 · Task Order 开发说明
 
 需要 Node.js 22.12+、pnpm 和支持插件接口 1.6 的 NextTodo。无需数据库或外部服务。
+
+正式版仓库与 NextTodo 安装地址：`https://github.com/Oahgnoh/nexttodo-task-order`。本地开发请用下方的文件安装方式。插件 ID 取决于安装来源，测试时不要假定两者共享分类规则或手动固定记录。
 
 1. `pnpm install --frozen-lockfile`，接着 `npm test`。Node.js 22.12 的测试需启用 TypeScript 类型剥离，脚本已带相应选项。
 2. `npm run build` 进行类型检查并创建 `dist/plugin.zip`。`npm run check -- --strict` 检查规范。

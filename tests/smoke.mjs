@@ -111,6 +111,10 @@ async function screenshot(name){
   writeFileSync(path.join(tmp,name+'.png'),Buffer.from(data,'base64'));
 }
 async function verify(){
+  const plugin=JSON.parse(readFileSync(path.join(root,'dist/plugin/plugin.json'),'utf8'));
+  const page=plugin.pages.find(p=>p.id==='matrix');
+  assert.deepEqual(page.title,plugin.name);
+  assert.equal(page.icon,plugin.icon);
   const endpoint=path.join(profile,'DevToolsActivePort');
   for(let i=0;i<150 && !existsSync(endpoint);i++) { if(proc.exitCode!=null) throw Error('Renderer exit '+proc.exitCode);await wait(80); }
   const port=Number(readFileSync(endpoint,'utf8').split('\n')[0]);
@@ -130,9 +134,17 @@ async function verify(){
   assert.equal(await evaluate('log.writes.length+log.ops.length'),0);
   for(const [w,h,scale,shot] of [[1150,760,2,'desktop'],[950,740],[768,700],[430,820],[390,682,2,'mobile'],[320,650]]){
     await size(w,h,scale);
+    if (shot==='mobile') {
+      assert.equal(await evaluate('document.querySelector(".overview strong").textContent'),plugin.name.zh);
+      assert.equal(await evaluate('document.querySelector(".mark svg").getBoundingClientRect().width'),24);
+    }
     const info=await evaluate(`({width:document.documentElement.scrollWidth, height:document.documentElement.scrollHeight, text:[...document.querySelectorAll('.text,.toolbar button,.tile,.top button')].filter(e=>e.scrollWidth>e.clientWidth+1).map(e=>e.textContent.trim())})`);
     console.log(w,info);assert(info.width<=w+1);if(shot)await screenshot(shot);
   }
+  await evaluate(`nt.context.language='en';fire('context')`);await settle();
+  assert.equal(await evaluate('document.querySelector(".overview strong").textContent'),plugin.name.en);
+  assert.equal(await evaluate('document.documentElement.scrollWidth'),320);
+  await evaluate(`nt.context.language='zh';fire('context')`);await settle();
   await click('.tile[data-q="2"]');assert.equal(await evaluate('document.querySelectorAll(".panel .row").length'),2);
   await evaluate('log.choose.push("0")');await click('.move');assert.equal(await evaluate('memory.get("q:t6")'),0);
   await click('#feedback button');assert.equal(await evaluate('memory.has("q:t6")'),false);

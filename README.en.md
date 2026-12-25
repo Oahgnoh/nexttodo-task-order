@@ -1,12 +1,12 @@
-# Priority Quadrants
+# Task Order
 
-Sort existing NextTodo tasks into four groups by importance and urgency. Stars mean important; overdue tasks and those due today are urgent by default.
+Task Order sorts existing NextTodo tasks into four quadrants by importance and urgency. Stars mean important; overdue tasks and those due today are urgent by default.
 Drag to pin a task without changing its star, due date or folder. On phones use the control on the right of each row.
 Read access builds the view. Write access is used to add, complete or reopen tasks. No external network access.
 
 ## How to use
 
-- Open Priority Quadrants from the sidebar or More on phones. The Inbox holds unstarred tasks without a due date by default.
+- Open Task Order from the sidebar or More on phones. The Inbox holds unstarred tasks without a due date by default.
 - Drag to another quadrant or the Inbox to pin a task. Use the right-hand control → Automatic to reset it. Pins follow the task ID across recurrences. Delegate and Later are groupings only: they never reassign, pause or delete tasks.
 - Open the original task by its title. Use the circle to complete or reopen it. Undo ordinary completions using the bottom prompt and recurring occurrences in the task details. Waiting tasks require confirmation.
 - The plus within a quadrant adds a pinned task. Choose automatic placement to follow the rules instead. A failed pin after creation does not require adding the task again.
@@ -16,6 +16,8 @@ Read access builds the view. Write access is used to add, complete or reopen tas
 ## Settings
 
 Open Filters and settings → Classification rules or use the plugin settings. The urgent window includes today (1–30 days) and all overdue tasks. Unstarred, undated tasks can go to the Inbox or Later. Neither option changes manual placements.
+
+If you have Priority Quadrants 0.1.0, keep it installed for now. NextTodo may treat Task Order as a separate plugin. Check your rules and pinned tasks and reapply them if needed. The rename does not alter your tasks.
 
 ## Permissions
 
