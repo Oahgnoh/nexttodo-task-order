@@ -30,9 +30,12 @@ test("submit uses one task.create and guards duplicate creation", () => {
   assert.match(source, /Extract<PluginOp, \{ op: "task\.create" \}>/);
   assert.match(source, /const id = nt\.id\(\);/);
   assert.match(source, /await nt\.apply\(\[createOp\(id\)\]\);/);
-  assert.match(source, /if \(state\.submitting \|\| state\.createdId\) return;/);
+  assert.match(source, /if \(state\.createdId\) return closeCreated\(\);/);
+  assert.match(source, /if \(state\.submitting \|\| state\.folderPending\) return;/);
+  assert.match(source, /document\.querySelector<HTMLInputElement>\("#task-title"\)\?\.focus\(\)/);
   assert.match(source, /state\.createdId = id;/);
   assert.match(source, /await nt\.ui\.close\(\{ id, q: finalQ \}\);/);
+  assert.match(source, /Retry close/);
   assert.doesNotMatch(source, /nt\.apply\(\[.*storage/);
 });
 
@@ -51,6 +54,9 @@ test("task create keeps folder, due and starred optional", () => {
   assert.match(source, /state\.folder = null;/);
   assert.match(source, /state\.date = \"\"; state\.time = \"\"/);
   assert.match(source, /state\.folder \? t\("已选择文件夹", "Folder selected"\)/);
+  assert.match(source, /paths\(data\)\.get\(folder\)/);
+  assert.match(source, /state\.folderPending = true/);
+  assert.match(source, /request !== folderRequest/);
 });
 
 test("input-method Enter is protected and host pickers are used", () => {

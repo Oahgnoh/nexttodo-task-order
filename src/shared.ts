@@ -1,5 +1,11 @@
 export const tr = (zh: string, en: string) => nt.context.language === 'zh' ? zh : en;
 
+// Indices are the saved quadrant IDs, shared by the board, menus and add dialog.
+export const quadrantNames = () => [
+  tr('立即处理', 'Do now'), tr('计划安排', 'Plan'), tr('尽快协调', 'Coordinate'),
+  tr('暂时搁置', 'Later'), tr('待分配', 'Inbox'),
+];
+
 export function localize() {
   document.documentElement.lang = tr('zh-CN', 'en');
   document.documentElement.classList.toggle('dark', nt.context.theme.dark);

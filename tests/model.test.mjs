@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { assign, group, localDay } from "../src/model.ts";
+import { assign, group, isCollapsed, localDay } from "../src/model.ts";
 
 const TODAY = "2026-12-26";
 const base = {
@@ -52,6 +52,28 @@ function ids(items) {
 test("localDay uses local calendar components", () => {
   const date = new Date(2026, 11, 26, 23, 59, 58);
   assert.equal(localDay(date), "2026-12-26");
+});
+
+test("collapsed buckets reveal the row after the desktop and inbox cutoffs", () => {
+  assert.equal(isCollapsed(9, 0, null), false);
+  assert.equal(isCollapsed(10, 0, null), true);
+  assert.equal(isCollapsed(5, 4, null), false);
+  assert.equal(isCollapsed(6, 4, null), true);
+  assert.equal(isCollapsed(10, 0, 0), false);
+});
+
+test("the 11th quadrant row and 7th inbox row are recognized as collapsed", () => {
+  const plan = Array.from({ length: 11 }, (_, index) => item(`plan-${index}`, {
+    due: due(`2027-01-${String(index + 1).padStart(2, "0")}`),
+  }));
+  const inbox = Array.from({ length: 7 }, (_, index) => item(`inbox-${index}`));
+  const result = group(data([...plan, ...inbox]), new Map(), criteria(), TODAY);
+  const planIndex = result.groups[3].findIndex((task) => task.id === "plan-10");
+  const inboxIndex = result.groups[4].findIndex((task) => task.id === "inbox-6");
+  assert.equal(planIndex, 10);
+  assert.equal(inboxIndex, 6);
+  assert.equal(isCollapsed(planIndex, 3, null), true);
+  assert.equal(isCollapsed(inboxIndex, 4, null), true);
 });
 
 test("assign maps importance, urgency, and undated inbox", () => {
@@ -150,4 +172,15 @@ test("range and sort criteria are deterministic", () => {
   assert.deepEqual(ids(group(all, new Map(), criteria({ range: "none" }), TODAY).groups.flat()), ["undated"]);
   assert.deepEqual(ids(group(all, new Map(), criteria({ sort: "new" }), TODAY).groups.flat()), ["today", "late", "later", "week", "undated"]);
   assert.deepEqual(ids(group(all, new Map(), criteria({ sort: "star" }), TODAY).groups.flat()), ["late", "today", "week", "later", "undated"]);
+});
+
+test("due sorting puts timed tasks before missing or blank times", () => {
+  const tasks = [
+    item("blank", { due: due(TODAY, "") }),
+    item("untimed", { due: due(TODAY) }),
+    item("late-time", { due: due(TODAY, "23:00") }),
+    item("early-time", { due: due(TODAY, "08:00") }),
+  ];
+  assert.deepEqual(ids(group(data(tasks), new Map(), criteria(), TODAY).groups.flat()),
+    ["early-time", "late-time", "blank", "untimed"]);
 });

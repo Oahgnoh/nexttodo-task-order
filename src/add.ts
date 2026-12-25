@@ -1,12 +1,14 @@
 import "./add.css";
 import type { PluginOp } from "@nexttodo/plugin";
+import { quadrantNames } from "./shared";
+import { paths } from "./store";
 
 const QUADRANTS = [
-  { value: 0, zh: "立即处理", en: "Do now", hintZh: "重要且紧急", hintEn: "Important and urgent", tone: "urgent" },
-  { value: 1, zh: "计划安排", en: "Plan", hintZh: "重要不紧急", hintEn: "Important, not urgent", tone: "important" },
-  { value: 2, zh: "委托他人", en: "Delegate", hintZh: "紧急不重要", hintEn: "Urgent, not important", tone: "delegate" },
-  { value: 3, zh: "暂时搁置", en: "Later", hintZh: "不重要不紧急", hintEn: "Not important, not urgent", tone: "later" },
-  { value: 4, zh: "待分配", en: "Inbox", hintZh: "稍后再决定", hintEn: "Decide later", tone: "unassigned" },
+  { value: 0, hintZh: "重要且紧急", hintEn: "Important and urgent", tone: "urgent" },
+  { value: 1, hintZh: "重要不紧急", hintEn: "Important, not urgent", tone: "important" },
+  { value: 2, hintZh: "紧急不重要", hintEn: "Urgent, not important", tone: "coordinate" },
+  { value: 3, hintZh: "不重要不紧急", hintEn: "Not important, not urgent", tone: "later" },
+  { value: 4, hintZh: "稍后再决定", hintEn: "Decide later", tone: "unassigned" },
 ];
 
 const app = document.querySelector<HTMLElement>("#app");
@@ -20,7 +22,9 @@ const state: {
   time: string;
   starred: boolean;
   submitting: boolean;
+  folderPending: boolean;
   createdId: string | null;
+  createdQ: number | null;
 } = {
   language: "zh",
   title: "",
@@ -31,8 +35,11 @@ const state: {
   time: "",
   starred: false,
   submitting: false,
+  folderPending: false,
   createdId: null,
+  createdQ: null,
 };
+let folderRequest = 0;
 
 function language(): "zh" | "en" {
   return nt.context.language === "en" ? "en" : state.language;
@@ -86,23 +93,18 @@ function args(): void {
   state.starred = input.starred === true;
 }
 
-function selectedLabel(item: { zh: string; en: string }): string {
-  return language() === "en" ? item.en : item.zh;
-}
-
-function selectedQuadrant(): string {
-  if (state.q === -1) return t("自动分类", "Auto classify");
-  const item = QUADRANTS.find((quadrant) => quadrant.value === state.q);
-  return item ? selectedLabel(item) : t("自动分类", "Auto classify");
-}
-
 function render(): void {
   if (!app) return;
   document.documentElement.lang = language() === 'zh' ? 'zh-CN' : 'en';
-  const folderName = state.folderLabel || (state.folder ? t("已选择文件夹", "Folder selected") : t("根目录", "Root folder"));
+  const names = quadrantNames();
+  const selection = names[state.q] ?? t("自动分类", "Auto classify");
+  const folderName = state.folderPending ? t("正在读取文件夹…", "Loading folder…")
+    : state.folderLabel || (state.folder ? t("已选择文件夹", "Folder selected") : t("根目录", "Root folder"));
   const dateLabel = state.date || t("选择截止日期", "Choose due date");
   const timeLabel = state.time || t("添加时间（可选）", "Add time (optional)");
-  const saveLabel = state.submitting ? t("正在添加…", "Adding…") : t("添加事项", "Add task");
+  const saveLabel = state.submitting ? t("正在添加…", "Adding…")
+    : state.createdId ? t("重试关闭", "Retry close") : t("添加事项", "Add task");
+  const quadrantCard = (item: typeof QUADRANTS[number]) => `<button type="button" class="quadrant-card ${item.tone} ${state.q === item.value ? "is-selected" : ""}" data-testid="quadrant-${item.value}" data-q="${item.value}" role="radio" aria-checked="${state.q === item.value}"><span class="quadrant-icon"><span class="number">${item.value + 1}</span></span><span class="quadrant-copy"><strong>${names[item.value]}</strong><small>${language() === "en" ? item.hintEn : item.hintZh}</small></span>${state.q === item.value ? icon("check") : ""}</button>`;
   const error = app.dataset.error || "";
   app.innerHTML = `
     <section class="add-shell" data-testid="add-shell">
@@ -112,19 +114,20 @@ function render(): void {
         <button type="button" class="star-button ${state.starred ? "is-on" : ""}" data-testid="star-toggle" aria-pressed="${state.starred}" title="${t("标星", "Star task")}">${icon("star")}<span class="sr-only">${t("标星", "Star task")}</span></button>
       </div>
       <section class="section" aria-labelledby="quadrant-label">
-        <div class="section-head"><h2 id="quadrant-label">${t("放入象限", "Place in quadrant")}</h2><span class="selection-label" data-testid="quadrant-value">${esc(selectedQuadrant())}</span></div>
+        <div class="section-head"><h2 id="quadrant-label">${t("放入象限", "Place in quadrant")}</h2><span class="selection-label" data-testid="quadrant-value">${esc(selection)}</span></div>
         <div class="quadrant-grid" role="radiogroup" aria-label="${t("选择象限", "Choose quadrant")}">
+          ${QUADRANTS.filter((item) => item.value < 4).map(quadrantCard).join("")}
           <button type="button" class="quadrant-card auto ${state.q === -1 ? "is-selected" : ""}" data-testid="quadrant-auto" data-q="-1" role="radio" aria-checked="${state.q === -1}">
             <span class="quadrant-icon auto-icon">${icon("plus")}</span><span class="quadrant-copy"><strong>${t("自动分类", "Auto classify")}</strong><small>${t("根据星标和截止时间建议", "Suggest from star and due date")}</small></span>${state.q === -1 ? icon("check") : ""}
           </button>
-          ${QUADRANTS.map((item) => `<button type="button" class="quadrant-card ${item.tone} ${state.q === item.value ? "is-selected" : ""}" data-testid="quadrant-${item.value}" data-q="${item.value}" role="radio" aria-checked="${state.q === item.value}"><span class="quadrant-icon">${item.value === 4 ? icon("plus") : `<span class="number">${item.value + 1}</span>`}</span><span class="quadrant-copy"><strong>${selectedLabel(item)}</strong><small>${language() === "en" ? item.hintEn : item.hintZh}</small></span>${state.q === item.value ? icon("check") : ""}</button>`).join("")}
+          ${quadrantCard(QUADRANTS[4])}
         </div>
       </section>
       <section class="section details" aria-label="${t("事项属性", "Task details")}">
         <div class="detail-row">
           <span class="detail-icon">${icon("folder")}</span><div class="detail-copy"><strong>${t("文件夹", "Folder")}</strong><small data-testid="folder-value">${esc(folderName)}</small></div>
-          <button type="button" class="row-action" data-testid="folder-pick">${t("选择", "Choose")}</button>
-          <button type="button" class="clear-action" data-testid="folder-clear" ${state.folder ? "" : "disabled"}>${t("根目录", "Root")}</button>
+           <button type="button" class="row-action" data-testid="folder-pick" ${state.folderPending ? "disabled" : ""}>${t("选择", "Choose")}</button>
+           <button type="button" class="clear-action" data-testid="folder-clear" ${state.folder && !state.folderPending ? "" : "disabled"}>${t("根目录", "Root")}</button>
         </div>
         <div class="detail-row">
           <span class="detail-icon">${icon("calendar")}</span><div class="detail-copy"><strong>${t("截止日期", "Due date")}</strong><small data-testid="date-value">${esc(dateLabel)}</small></div>
@@ -138,11 +141,16 @@ function render(): void {
         </div>
       </section>
       <p class="error" data-testid="error" role="alert" ${error ? "" : "hidden"}>${error ? `${icon("alert")}<span>${esc(error)}</span>` : ""}</p>
-      <footer class="actions"><button type="button" class="secondary" data-testid="cancel">${t("取消", "Cancel")}</button><button type="button" class="primary" data-testid="save" ${state.submitting ? "disabled aria-busy=\"true\"" : ""}>${saveLabel}</button></footer>
+      <footer class="actions"><button type="button" class="secondary" data-testid="cancel">${t("取消", "Cancel")}</button><button type="button" class="primary" data-testid="save" ${state.submitting || state.folderPending ? "disabled aria-busy=\"true\"" : ""}>${saveLabel}</button></footer>
     </section>`;
-  if (state.submitting) {
+  bind();
+  if (state.submitting || state.folderPending) {
     app.querySelectorAll<HTMLInputElement | HTMLButtonElement>('input,button').forEach(el => { el.disabled = true; });
-  } else bind();
+  } else if (state.createdId) {
+    app.querySelectorAll<HTMLInputElement | HTMLButtonElement>('input,button').forEach(el => {
+      if (el.dataset.testid !== "save") el.disabled = true;
+    });
+  }
 }
 
 function setError(message: string): void {
@@ -176,17 +184,18 @@ function createOp(id: string): Extract<PluginOp, { op: "task.create" }> {
 }
 
 async function submit(): Promise<void> {
-  if (state.submitting || state.createdId) return;
+  if (state.createdId) return closeCreated();
+  if (state.submitting || state.folderPending) return;
   const input = document.querySelector<HTMLInputElement>("#task-title");
   state.title = input?.value.trim() ?? state.title.trim();
   if (!state.title) {
     setError(t("请先填写事项标题。", "Enter a task title first."));
-    input?.focus();
+    document.querySelector<HTMLInputElement>("#task-title")?.focus();
     return;
   }
   if ([...state.title].length > 200) {
     setError(t("标题不能超过 200 个字。", "The title must be 200 characters or fewer."));
-    input?.focus();
+    document.querySelector<HTMLInputElement>("#task-title")?.focus();
     return;
   }
   state.submitting = true;
@@ -203,17 +212,19 @@ async function submit(): Promise<void> {
   }
   state.createdId = id;
   const finalQ = state.q === -1 ? -1 : state.q;
+  state.createdQ = finalQ;
   if (state.q >= 0) {
     try {
       await nt.storage.set(`q:${id}`, state.q);
     } catch (error) {
       state.submitting = false;
+      state.createdQ = -1;
       const message = errorText(error, "classify");
       await toast(message);
       try {
         await nt.ui.close({ id, q: -1 });
       } catch {
-        setError(message);
+        setError(t("事项已创建，但窗口尚未关闭。点击“重试关闭”。", "Task created, but the dialog is still open. Click “Retry close”."));
       }
       return;
     }
@@ -222,25 +233,55 @@ async function submit(): Promise<void> {
     await nt.ui.close({ id, q: finalQ });
   } catch (error) {
     state.submitting = false;
-    setError(t("事项已添加，但无法关闭窗口。", "Task added, but the dialog could not close."));
-    await toast(errorText(error, "create"));
+    const message = t("事项已添加，但窗口尚未关闭。点击“重试关闭”。", "Task added, but the dialog is still open. Click “Retry close”.");
+    setError(message);
+    await toast(message);
+  }
+}
+
+async function closeCreated(): Promise<void> {
+  if (!state.createdId || state.submitting) return;
+  state.submitting = true;
+  if (app) delete app.dataset.error;
+  render();
+  try {
+    await nt.ui.close({ id: state.createdId, q: state.createdQ ?? -1 });
+  } catch {
+    state.submitting = false;
+    const message = t("事项已添加，但窗口尚未关闭。点击“重试关闭”。", "Task added, but the dialog is still open. Click “Retry close”.");
+    setError(message);
+    await toast(message);
   }
 }
 
 async function pickFolder(): Promise<void> {
+  const request = ++folderRequest;
+  state.folderPending = true;
+  state.folderLabel = "";
+  render();
   try {
     const folder = await nt.ui.pickFolder();
-    if (folder === null) return;
+    if (request !== folderRequest) return;
+    if (folder === null) {
+      state.folderPending = false;
+      render();
+      return;
+    }
     state.folder = folder;
     state.folderLabel = "";
-    try {
-      const data = await nt.data();
-      state.folderLabel = data.folders.find((item) => item.id === folder)?.name ?? t("已选择文件夹", "Folder selected");
-    } catch { state.folderLabel = t("已选择文件夹", "Folder selected"); }
-    render();
+    const data = await nt.data();
+    if (request !== folderRequest || state.folder !== folder) return;
+    state.folderLabel = paths(data).get(folder) ?? t("已选择文件夹", "Folder selected");
   } catch (error) {
+    if (request !== folderRequest) return;
     setError(t("无法选择文件夹，请稍后再试。", "Could not choose a folder. Please try again."));
     await toast(errorText(error, "create"));
+    return;
+  } finally {
+    if (request === folderRequest) {
+      state.folderPending = false;
+      render();
+    }
   }
 }
 
@@ -302,9 +343,9 @@ function init(): void {
   if (initial) void nt.data().then(data => {
     const name = data.folders.find(f => f.id === initial)?.name;
     if (!name || state.folder !== initial) return;
-    state.folderLabel = name;
+    state.folderLabel = paths(data).get(initial) ?? name;
     const field = app?.querySelector('[data-testid=folder-value]');
-    if (field) field.textContent = name;
+    if (field) field.textContent = state.folderLabel;
   }).catch(() => {});
   nt.on("context", (context) => {
     state.language = context.language === "en" ? "en" : "zh";

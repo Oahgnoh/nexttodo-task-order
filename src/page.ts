@@ -1,7 +1,7 @@
-import { assign, localDay, type Item, type Q } from './model';
-import { localize, problem, tr } from './shared';
+import { assign, group, isCollapsed, localDay, type Item, type Q } from './model';
+import { localize, problem, quadrantNames, tr } from './shared';
 import { keyFor, markDone, paths, readBoard, setPin } from './store';
-import { addLabel, allFolders, clearDueCache, doneLabel, paint, quadrantNames, resetLabel,
+import { addLabel, allFolders, clearDueCache, doneLabel, paint, resetLabel,
   rootName, rulesLabel, sortNames, type Board, type View } from './view';
 import './page.css';
 
@@ -18,7 +18,8 @@ let loading: Promise<void> | undefined;
 let dirty = false, busy = false;
 let dragging: string | undefined;
 let back: (() => void) | undefined;
-let undo: (() => Promise<void>) | undefined;
+type Reveal = { id: string };
+let undo: (() => Promise<Reveal | void>) | undefined;
 let messageTimer: number;
 
 function draw() {
@@ -36,17 +37,25 @@ async function drain() {
   try {
     while (dirty) {
       dirty = false;
-      const snapshot = await readBoard(nt);
+      let snapshot: Board;
+      try {
+        snapshot = await readBoard(nt);
+      } catch (error) {
+        // A newer data event gets another chance instead of being hidden by an older failure.
+        if (dirty) continue;
+        board = undefined;
+        dragging = undefined;
+        clearHighlight();
+        dismiss();
+        root.setAttribute('aria-busy', 'false');
+        root.innerHTML = `<div class="failure">${problem(error)} <button data-act="retry">${tr('重新加载', 'Retry')}</button></div>`;
+        return;
+      }
       if (dirty) continue;
       board = snapshot;
       if (view.filter.folder && view.filter.folder !== 'root' && !paths(board.data).has(view.filter.folder)) view.filter.folder = '';
       draw();
     }
-  } catch (error) {
-    // Don't keep displaying a stale snapshot after access was revoked.
-    board = undefined;
-    root.setAttribute('aria-busy', 'false');
-    root.innerHTML = `<div class="failure">${problem(error)} <button data-act="retry">${tr('重新加载', 'Retry')}</button></div>`;
   } finally { loading = undefined; }
 }
 
@@ -55,7 +64,7 @@ function dismiss() {
   feedback.hidden = true;
   undo = undefined;
 }
-function message(text: string, revert: () => Promise<void>) {
+function message(text: string, revert: () => Promise<Reveal | void>) {
   dismiss();
   undo = revert;
   const action = document.createElement('button');
@@ -75,7 +84,11 @@ feedback.addEventListener('click', e => {
   if (!(e.target as Element).closest('button') || !undo || busy) return;
   const action = undo;
   dismiss();
-  void run(async () => { await action(); await refresh(); });
+  void run(async () => {
+    const result = await action();
+    await refresh();
+    if (result) revealItem(result.id);
+  });
 });
 
 function zoom(q: Q | null) {
@@ -95,44 +108,87 @@ function reveal(q: Q) {
     if (view.narrow) view.inbox = false;
   }
 }
+function placement(id: string): { item: Item; q: Q } | undefined {
+  if (!board) return;
+  const item = board.data.tasks.find(task => task.id === id);
+  if (!item) return;
+  const q = board.pinned.get(id) ?? assign(item, localDay(), board.rules.days, board.rules.undatedInbox);
+  return { item, q };
+}
+function revealItem(id: string): boolean {
+  const found = placement(id);
+  if (!found || !board) return false;
+  reveal(found.q);
+  const { groups } = group(board.data, board.pinned, { ...view.filter, ...board.rules }, localDay());
+  const index = groups[found.q].findIndex(item => item.id === id);
+  const selection = view.narrow ? view.active : view.focus;
+  if (index >= 0 && isCollapsed(index, found.q, selection)) view.expanded.add(found.q);
+  draw();
+  if (index < 0) return false;
+  const row = [...root.querySelectorAll<HTMLElement>('.row')].find(node => node.dataset.id === id);
+  if (row) {
+    row.classList.add('targeted');
+    if (typeof row.scrollIntoView === 'function') row.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    window.setTimeout(() => row.isConnected && row.classList.remove('targeted'), 1400);
+  }
+  return !!row;
+}
 async function move(t: Item, q: Q | undefined) {
   if (!board || t.status === 'done') return;
   const old = board.pinned.get(t.id);
   if (old === q) return;
-  const {days, undatedInbox} = board.rules;
-  const target = q ?? assign(t, localDay(), days, undatedInbox);
   await setPin(nt.storage, t.id, q);
-  reveal(target);
-  const name = quadrantNames()[target];
-  message(q === undefined ? tr(`已恢复自动分类 · ${name}`, `Automatic · ${name}`) : tr(`已移至「${name}」`, `Moved to ${name}`), async () => {
+  await refresh();
+  const current = placement(t.id);
+  if (!current) return;
+  const visible = revealItem(t.id);
+  const name = quadrantNames()[current.q];
+  const text = q === undefined ? tr(`已恢复自动分类 · ${name}`, `Automatic · ${name}`) : tr(`已移至「${name}」`, `Moved to ${name}`);
+  message(visible ? text : `${text} · ${tr('当前筛选下不可见', 'hidden by the current filter')}`, async () => {
     if (await nt.storage.get(keyFor(t.id)) !== q) return nt.ui.toast(tr('分类已更改，未撤销。', 'Placement changed. Nothing undone.'));
     await setPin(nt.storage, t.id, old);
-    reveal(old ?? assign(t, localDay(), days, undatedInbox));
+    return { id: t.id };
   });
-  await refresh();
 }
 async function complete(t: Item) {
+  const day = localDay();
   if (t.status === 'waiting' && !await nt.ui.confirm(tr('事项还在等待中，仍要完成吗？', 'This task is still waiting. Complete it anyway?'))) return;
   if (t.due?.repeat && t.status === 'done') return nt.ui.open(t.id);
   const finishing = t.status !== 'done';
-  if (finishing && t.due?.repeat && t.completions?.last === localDay() &&
+  if (finishing && t.due?.repeat && t.completions?.last === day &&
       !await nt.ui.confirm(tr('今天已完成过这个重复事项，继续完成下一次吗？', 'Already completed today. Complete the next occurrence?'))) return;
+  let task = t;
+  if (finishing && t.due?.repeat) {
+    const live = (await nt.data()).tasks.find(it => it.id === t.id);
+    const sameOccurrence = live && !live.dropped && live.status !== 'dropped' && !live.paused && live.status !== 'paused'
+      && live.due?.repeat && live.due.date === t.due.date
+      && Number(live.completions?.count ?? 0) === Number(t.completions?.count ?? 0);
+    if (!sameOccurrence) return nt.ui.toast(tr('重复事项已发生变化，请在详情中核对。', 'The repeating task changed. Check it in task details.'));
+    task = live;
+  }
   dismiss();
-  await markDone(nt, t, localDay());
-  if (finishing) void nt.ui.sound('done').catch(() => {});
+  await markDone(nt, task, day);
   await refresh();
+  const after = board?.data.tasks.find(it => it.id === t.id);
   if (t.due?.repeat) {
+    const beforeCount = Number(t.completions?.count ?? 0);
+    const afterCount = Number(after?.completions?.count ?? 0);
+    const advanced = !!after && afterCount === beforeCount + 1 && after.completions?.last === day;
+    if (!advanced) return nt.ui.toast(tr('本次重复事项没有变化，请刷新后重试。', 'The occurrence did not change. Refresh and try again.'));
+    if (finishing) void nt.ui.sound('done').catch(() => {});
     await nt.ui.toast(tr('已完成本次，可在事项详情中撤销。', 'Occurrence done. Undo in task details.'));
     return;
   }
-  const after = board?.data.tasks.find(it => it.id === t.id);
   if (!after || (after.status === 'done') !== finishing) return;
+  if (finishing) void nt.ui.sound('done').catch(() => {});
+  if (!finishing) revealItem(t.id);
   message(finishing ? tr('已完成 1 项', 'Task completed') : tr('已恢复待办', 'Reopened'), async () => {
     const live = (await nt.data()).tasks.find(it => it.id === t.id);
     if (!live || live.updated_at !== after.updated_at || live.status !== after.status || live.due?.repeat) {
       return nt.ui.toast(tr('事项已更改，未撤销。', 'Task changed. Nothing undone.'));
     }
     await markDone(nt, live, localDay());
+    return { id: t.id };
   });
 }
 
@@ -147,11 +203,7 @@ async function add(q: Q | undefined) {
   await refresh();
   const t = board?.data.tasks.find(it => it.id === result.id);
   if (t && board) {
-    const {days,undatedInbox} = board.rules;
-    reveal(board.pinned.get(t.id) ?? assign(t, localDay(), days, undatedInbox));
-    draw();
-    const visible = [...root.querySelectorAll<HTMLElement>('.row')].some(node => node.dataset.id === t.id);
-    if (!visible) await nt.ui.toast(tr('已添加，当前筛选或折叠范围内不可见。', 'Added outside the current filter or visible list.'));
+    if (!revealItem(t.id)) await nt.ui.toast(tr('已添加，当前筛选下不可见。', 'Added outside the current filter.'));
   }
 }
 
@@ -265,16 +317,18 @@ function resize() {
   if (view.narrow && view.focus !== null) zoom(null);
   draw();
 }
+let midnightTimer: number | undefined;
 function midnight() {
+  clearTimeout(midnightTimer);
   const now = new Date();
   const next = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
-  window.setTimeout(() => { clearDueCache(); void refresh(); midnight(); }, next.getTime() - now.getTime() + 150);
+  midnightTimer = window.setTimeout(() => { clearDueCache(); void refresh(); midnight(); }, next.getTime() - now.getTime() + 150);
 }
 media.addEventListener('change', resize);
 nt.on('data', refresh);
-nt.on('context', () => { clearDueCache(); resize(); void refresh(); });
+nt.on('context', () => { clearDueCache(); resize(); midnight(); void refresh(); });
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden) { clearDueCache(); void refresh(); }
+  if (!document.hidden) { clearDueCache(); midnight(); void refresh(); }
 });
 midnight();
 void refresh();

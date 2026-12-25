@@ -12,6 +12,16 @@ export type Criteria = {
   undatedInbox: boolean;
 };
 
+/** Number of rows shown before a collapsed bucket offers an expand action. */
+export function collapsedLimit(q: Q): number {
+  return q === 4 ? 6 : 10;
+}
+
+/** Whether an item index is hidden by the default collapsed view. */
+export function isCollapsed(index: number, q: Q, selection: Q | null): boolean {
+  return selection !== q && index >= collapsedLimit(q);
+}
+
 const DAY_MS = 86_400_000;
 const DAY_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
 
@@ -135,7 +145,9 @@ function rangeMatches(item: Item, criteria: Criteria, today: string): boolean {
 
 function dueSortValue(item: Item): [number, string] {
   const due = dueDay(item);
-  return [due ?? Number.POSITIVE_INFINITY, item.due?.time ?? "99:99"];
+  const time = typeof item.due?.time === "string" && /^\d{2}:\d{2}$/.test(item.due.time)
+    ? item.due.time : "99:99";
+  return [due ?? Number.POSITIVE_INFINITY, time];
 }
 
 function compareItems(a: Item, b: Item, sort: Criteria["sort"], order: ReadonlyMap<string, number>): number {

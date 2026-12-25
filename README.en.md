@@ -7,7 +7,7 @@ Read access builds the view. Write access is used to add, complete or reopen tas
 ## How to use
 
 - Open Task Order from the sidebar or More on phones. The Inbox holds unstarred tasks without a due date by default.
-- Drag to another quadrant or the Inbox to pin a task. Use the right-hand control → Automatic to reset it. Pins follow the task ID across recurrences. Delegate and Later are groupings only: they never reassign, pause or delete tasks.
+- Drag to another quadrant or the Inbox to pin a task. Use the right-hand control → Automatic to reset it. Pins follow the task ID across recurrences. Coordinate and Later are groupings only: they never reassign, pause or delete tasks.
 - Open the original task by its title. Use the circle to complete or reopen it. Undo ordinary completions using the bottom prompt and recurring occurrences in the task details. Waiting tasks require confirmation.
 - The plus within a quadrant adds a pinned task. Choose automatic placement to follow the rules instead. A failed pin after creation does not require adding the task again.
 - Today and 7 days include overdue tasks, using the local calendar. Progress counts today's finished tasks and remaining tasks in the filtered quadrants, not the Inbox or recurring occurrences that rolled forward. Click progress to reveal finished rows.
