@@ -265,21 +265,27 @@ async function move(t: Item, q: Q | undefined) {
   }
 }
 async function complete(t: Item) {
-  const day = localDay();
   if (t.status === 'waiting' && !await nt.ui.confirm(tr('事项还在等待中，仍要完成吗？', 'This task is still waiting. Complete it anyway?'))) return;
   if (t.due?.repeat && isDone(t)) return nt.ui.open(t.id);
   const finishing = !isDone(t);
-  if (finishing && t.due?.repeat && t.completions?.last === day &&
-      !await nt.ui.confirm(tr('今天已完成过这个重复事项，继续完成下一次吗？', 'Already completed today. Complete the next occurrence?'))) return;
   let task = t;
+  let day: string;
   if (finishing && t.due?.repeat) {
-    const live = (await nt.data()).tasks.find(it => it.id === t.id);
-    const sameOccurrence = live && !live.dropped && live.status !== 'dropped' && !live.paused && live.status !== 'paused'
-      && live.due?.repeat && live.due.date === t.due.date
-      && Number(live.completions?.count ?? 0) === Number(t.completions?.count ?? 0);
-    if (!sameOccurrence) return nt.ui.toast(tr('重复事项已发生变化，请在详情中核对。', 'The repeating task changed. Check it in task details.'));
-    task = live;
-  }
+    let confirmedDay: string | undefined;
+    while (true) {
+      const live = (await nt.data()).tasks.find(it => it.id === t.id);
+      const sameOccurrence = live && !live.dropped && live.status !== 'dropped' && !live.paused && live.status !== 'paused'
+        && live.due?.repeat && live.due.date === t.due.date
+        && Number(live.completions?.count ?? 0) === Number(t.completions?.count ?? 0);
+      if (!sameOccurrence) return nt.ui.toast(tr('重复事项已发生变化，请在详情中核对。', 'The repeating task changed. Check it in task details.'));
+      // A confirmation or host read can cross midnight. Recheck both the occurrence and the day.
+      day = localDay();
+      task = live;
+      if (live.completions?.last !== day || confirmedDay === day) break;
+      if (!await nt.ui.confirm(tr('今天已完成过这个重复事项，继续完成下一次吗？', 'Already completed today. Complete the next occurrence?'))) return;
+      confirmedDay = day;
+    }
+  } else day = localDay();
   dismiss();
   const row = root.querySelector<HTMLElement>(`.row[data-id="${CSS.escape(t.id)}"]`);
   row?.setAttribute('aria-busy','true');

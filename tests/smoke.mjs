@@ -284,6 +284,56 @@ async function checkDailyList() {
   await evaluate(`fixture.tasks=[];fire('data')`);await click('.progress');
   assert.ok(await evaluate(`document.querySelector('#finished p') && !document.body.innerText.includes('0/0')`));
 }
+async function checkRepeatCompletionDay() {
+  const cases = [
+    {status:'waiting', last:'2026-12-25', advance:true, prompt:/等待中/, day:'2026-12-27'},
+    {status:'ready', last:'2026-12-26', advance:true, prompt:/今天已完成过/, day:'2026-12-27'},
+    {status:'ready', last:'2026-12-26', prompt:/今天已完成过/, day:'2026-12-26'},
+    {status:'ready', last:'2026-12-26', prompt:/今天已完成过/, change:true},
+  ];
+  await size(1150,760);
+  for (const {status,last,advance=false,prompt,day,change=false} of cases) {
+    await load('index','.panel');
+    await evaluate(`(() => {
+      const RealDate=Date;
+      let now=new RealDate(2026,11,26,23,59,57).getTime();
+      window.Date=class extends RealDate {
+        constructor(...args){super(...(args.length ? args : [now]));}
+        static now(){return now;}
+      };
+      fixture.tasks=[{...fixture.tasks[0],id:'repeat-test',status:${JSON.stringify(status)},done_at:null,
+        due:{date:'2026-12-26',repeat:{}},completions:{count:2,last:${JSON.stringify(last)}}}];
+      log.confirm=[];
+      nt.ui.confirm=text=>new Promise(resolve=>{
+        log.confirm.push(text);window.allowRepeat=()=>{
+          if (${advance}) now=new RealDate(2026,11,27,0,0,2).getTime();
+          if (${change}) fixture.tasks[0].due.date='2026-12-29';
+          resolve(true);
+        };
+      });
+      nt.apply=async ops=>{
+        log.ops.push(ops);
+        const task=fixture.tasks[0];
+        task.completions={count:task.completions.count+1,last:ops[0].today};
+        task.due.date='2026-12-28';
+      };
+      return fire('data');
+    })()`);
+    await click('[data-id=repeat-test] .complete');
+    assert.match(await evaluate('log.confirm[0]'),prompt);
+    assert.equal(await evaluate('log.ops.length'),0);
+    await evaluate('allowRepeat()');await settle();
+    assert.equal(await evaluate('log.confirm.length'),1);
+    if (change) {
+      assert.equal(await evaluate('log.ops.length'),0);
+      assert.match(await evaluate('log.toast.at(-1)'),/重复事项已发生变化/);
+    } else {
+      assert.deepEqual(await evaluate('log.ops'),[[{op:'task.update',id:'repeat-test',done:true,today:day,
+        occurrence:{due:'2026-12-26',completions:2}}]]);
+      assert.match(await evaluate('log.toast.at(-1)'),/已完成本次/);
+    }
+  }
+}
 async function checkCompact() {
   await size(320,640);await load('index','.panel');
   await evaluate(`Object.assign(fixture.tasks[1],{title:'确认测试版的发布流程和时间安排',status:'waiting'});
@@ -527,6 +577,7 @@ async function verify(){
   await evaluate('fixture.tasks=[];fire("data")');assert.equal(await evaluate('document.querySelectorAll(".panel .empty").length'),4);
   await click('.panel[data-q="2"] .empty');assert.equal(await evaluate('log.dialogs.at(-1)[1].args.q'),2);
   await checkDailyList();
+  await checkRepeatCompletionDay();
   await checkCompact();
   await checkPinCache();
   await size(390,740);await load('settings','#toggle');
@@ -595,7 +646,7 @@ async function verify(){
   assert.equal(await evaluate('log.close.at(-1)?.q'),1);assert.equal(await evaluate('memory.get("q:new-task")'),1);
   await checkAssignment();
   assert.deepEqual(errors,[]);
-  console.log('PASS: built pages / mock host, quadrant picker, consecutive assignments, drag, undo, progress, filters, permissions, 300 rows, empty, settings, add and partial failure');
+  console.log('PASS: built pages / mock host, quadrant picker, consecutive assignments, drag, undo, progress, repeat completion day, filters, permissions, 300 rows, empty, settings, add and partial failure');
 }
 const timeout=setTimeout(()=>{proc.kill();process.exit(2)},40000);
 try {await verify()} finally {
