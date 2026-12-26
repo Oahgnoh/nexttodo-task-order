@@ -56,7 +56,7 @@ function mock() {
       set:async(k,v)=>{if(window.noSpace)throw {code:'too_fast'};log.writes.push(k);memory.set(k,v);window.fire('data')},
       remove:async k=>{log.writes.push(k);memory.delete(k);window.fire('data')}},
     format:{due:async d=>`${d.date<date(0)?'逾期 1 天':d.date===date(0)?'今天':Number(d.date.slice(5,7))+'月'+Number(d.date.slice(8))+'日'}${d.time?' '+d.time:''}`,date:async d=>d},
-      ui:{choose:async options=>{log.options=options;return log.choose.shift()??null},open:async id=>log.open.push(id),
+      ui:{choose:async (options,{at,value})=>{log.options=options;log.pick=[at.dataset.option||at.dataset.act,value];return log.choose.shift()??null},open:async id=>log.open.push(id),
       close:async arg=>{if(window.closeFailures){window.closeFailures--;throw {code:'too_fast'}}log.close.push(arg)},
       toast:async text=>log.toast.push(text),confirm:async()=>true,sound:async()=>{},
       onBack:handler=>{const back=window.back=()=>{window.back=null;handler()};return ()=>{if(window.back===back)window.back=null}},
@@ -83,6 +83,8 @@ function mock() {
       button{min-height:40px;padding:0 20px;white-space:nowrap;border-radius:var(--nt-radius-button)}
       input{min-height:48px}
        nt-card,nt-row{display:block}nt-card [slot=note]{display:block;font-size:13px}
+       #filters nt-card{background:var(--nt-group);border-radius:var(--nt-radius);box-shadow:var(--nt-card-edge)}
+       #filters nt-row+nt-row{border-top:1px solid var(--nt-outline-variant)}
     `;document.head.prepend(el);
   });
 }
@@ -133,6 +135,44 @@ async function clickNative(selector, part){
 }
 async function selectRange(value){
   await clickNative('.ranges',`[data-value="${value}"]`);
+}
+const option=key=>`#filters [data-option="${key}"]`;
+async function toggleOption(key){
+  await click('.tune');await clickNative(`${option(key)} nt-switch`,'button');await click(option('close'));
+}
+async function checkFilters(){
+  await size(375,680);await load('index','.panel');await click('.tray-btn');await click('.tune');
+  const links=`[...document.querySelectorAll('#filters nt-row[clickable][chevron]')].map(el=>el.dataset.option)`;
+  const values=`[...document.querySelectorAll('#filters bdi')].map(el=>el.textContent)`;
+  assert.deepEqual(await evaluate(links),['folder','sort','rules']);
+  assert.deepEqual(await evaluate(values),['全部文件夹','按截止时间']);
+  assert.ok(await evaluate(`document.querySelectorAll('#filters nt-switch').length===3 && !!document.querySelector('#filters [data-option=reset][disabled]')`));
+  await evaluate(`log.choose.push('star')`);await keyboard(option('sort'),'Enter');
+  assert.deepEqual(await evaluate('log.pick'),['sort','due']);
+  await click(option('sort')); // cancel the second picker
+  assert.deepEqual(await evaluate('log.pick'),['sort','star']);
+  assert.deepEqual(await evaluate(values),['全部文件夹','标星优先']);
+  await clickNative(`${option('done')} nt-switch`,'button');await click(option('compact'));
+  assert.deepEqual(await evaluate(`[...document.querySelectorAll('#filters nt-switch[checked]')].map(b=>b.parentElement.dataset.option)`),['done','compact']);
+  await click(option('rules'));
+  assert.deepEqual(await evaluate('log.dialogs.at(-1)'),['rules',{title:'分类规则'}]);
+  await keyboard(option('sort'),'Escape');
+  assert.ok(await evaluate(`!document.querySelector('#filters').open && !!document.querySelector('.tray') && document.activeElement.matches('.tune')`));
+  await evaluate(`fixture.tasks=[];fixture.folders[0].name='<b>Long folder</b>'.repeat(20);fire('data');log.choose.push(fixture.folders[0].id)`);
+  await click('.tune');await click(option('folder'));
+  await size(320,290);await evaluate(`document.body.style.fontSize='20px';nt.context.language='en';nt.context.theme.dark=true;fire('context')`);await settle();
+  const short=await evaluate(`(() => {
+    const dlg=document.querySelector('#filters'),s=dlg.querySelector('section'),folder=s.querySelector('bdi');
+    return {open:dlg.open,folder:!folder.children.length && folder.title===fixture.folders[0].name && folder.scrollWidth>folder.clientWidth,
+      scroll:s.scrollWidth<=s.clientWidth && s.scrollHeight>s.clientHeight, sort:s.querySelector('[data-option=sort] bdi').textContent,
+      fits:[...s.querySelectorAll('nt-row')].every(row=>row.shadowRoot.querySelector('.row').scrollWidth<=row.clientWidth+1)};
+  })()`);
+  assert.deepEqual(short,{open:true,folder:true,scroll:true,sort:'Starred first',fits:true});
+  await screenshot('filters-short');
+  await evaluate(`{const s=document.querySelector('#filters section');s.scrollTop=s.scrollHeight}`);
+  assert.ok(await evaluate(`document.querySelector('#filters header').getBoundingClientRect().top>=0 && document.querySelector('#filters [data-option=reset]').getBoundingClientRect().bottom<=innerHeight`));
+  await size(1024,700);assert.deepEqual(await evaluate(links),['rules']);
+  await evaluate('window.back()');assert.ok(await evaluate(`!document.querySelector('#filters').open && document.activeElement.matches('.tune')`));
 }
 async function keyboard(selector,key) {
   await evaluate(`(() => {
@@ -275,7 +315,7 @@ async function checkDailyList() {
   assert.deepEqual(await evaluate('log.open'),['t11']);
   await click('.tray-btn');await click('.tray .complete');
   assert.equal(await evaluate(`document.querySelector('.progress strong').textContent`),'4');
-  await evaluate(`log.choose.push('done')`);await click('.tune');
+  await toggleOption('done');
   assert.match(await evaluate(`document.querySelector('.tray .done-heading').textContent`),/今日已完成 · 1/);
   await selectRange('today');
   assert.ok(await evaluate(`document.querySelector('.controls').nextElementSibling.matches('.tray') && !document.querySelector('.chips,.scope,.filtered')`));
@@ -296,11 +336,13 @@ async function checkDailyList() {
     })()`));
   }
   await screenshot('empty-filter');
-  await evaluate(`log.choose.push('reset')`);await click('.tune');
-  assert.ok(await evaluate(`log.options.some(o=>o.value==='reset' && o.label==='清除筛选') && document.querySelector('.ranges').getAttribute('value')==='all'`));
+  await click('.tune');
+  assert.equal(await evaluate(`document.querySelector('#filters [data-option=reset]').textContent`),'清除筛选');
+  await click(option('reset'));
+  assert.ok(await evaluate(`!document.querySelector('#filters').open && document.querySelector('.ranges').getAttribute('value')==='all'`));
   assert.equal(await evaluate(`document.querySelector('.progress strong').textContent`),'1');
   assert.ok(await evaluate(`document.querySelector('.tray .done') && !document.querySelector('.filtered')`));
-  await evaluate(`log.choose.push('done')`);await click('.tune');await selectRange('none');
+  await toggleOption('done');await selectRange('none');
   assert.ok(await evaluate(`!document.querySelector('.chips,.scope,.filtered') && document.querySelector('.ranges').getAttribute('value')==='none'`));
   await evaluate(`fixture.tasks=[];fire('data')`);await click('.progress');
   assert.equal(await evaluate(`log.dialogs.at(-1)[0]`),'finished');
@@ -393,8 +435,8 @@ async function checkRepeatCompletionDay() {
 async function checkCompact() {
   await size(320,640);await load('index','.panel');
   await evaluate(`Object.assign(fixture.tasks[1],{title:'确认测试版的发布流程和时间安排',status:'waiting'});
-    memory.set('q:t1',0);log.choose.push('compact');fire('data')`);
-  await click('.tune');
+    memory.set('q:t1',0);fire('data')`);
+  await toggleOption('compact');
   for (const px of [16,20]) {
     await evaluate(`document.body.style.fontSize='${px}px'`);await settle();
     const widths=await evaluate(`(() => {const row=document.querySelector('[data-id=t1]');
@@ -495,6 +537,7 @@ async function verify(){
   };
   await checkAddLayout({addHtml:readFileSync(process.env.NT_TEST_ADD_SOURCE??path.join(root,'dist/plugin/add.html'),'utf8'),size,loadHost,evaluate,settle});
   await checkAppearance({size,load,click,evaluate,settle,screenshot});
+  await checkFilters();
   await size(1150,760,2);await load('index','.panel');
   assert.equal(await evaluate('document.querySelector(".ranges").tagName'),'NT-SEGMENTED');
   assert.deepEqual(await evaluate('[...document.querySelectorAll(".ranges option")].map(o=>o.value)'),['all','today','week','none']);
@@ -532,7 +575,10 @@ async function verify(){
   await keyboard('.tile[aria-pressed=true]','ArrowDown');
   assert.equal(await evaluate('document.activeElement.dataset.q'),'2');
   await keyboard('.tile[aria-pressed=true]','Home');
-  await evaluate(`log.choose.push('folder','f1','starOnly')`);await click('.tune');await click('.tune');
+  await evaluate(`log.choose.push('f1')`);await click('.tune');await click(option('folder'));
+  assert.deepEqual(await evaluate('log.pick'),['folder','all']);
+  assert.equal(await evaluate(`document.querySelector('#filters [data-option=folder] bdi').textContent`),'设计项目');
+  await click(option('starOnly'));await click(option('close'));
   assert.equal(await evaluate('document.querySelectorAll(".chip").length'),2);
   await click('.clear-star');
   assert.deepEqual(await evaluate(`[...document.querySelectorAll('.row')].map(el=>el.dataset.id)`),['t0']);
@@ -570,12 +616,12 @@ async function verify(){
   assert.equal(await evaluate('document.querySelectorAll(".panel").length'),1);
   await keyboard('[data-act="zoom"]','Escape');
   assert.equal(await evaluate('document.querySelectorAll(".panel").length'),4);
-  await evaluate('log.choose.push("new","compact","compact","due")');
+  await evaluate('log.choose.push("new","due")');
   await click('[data-act="sort"]');assert.match(await evaluate(`document.querySelector('[data-act="sort"]').title`),/添加时间/);
-  await click('.tune');assert.equal(await evaluate('document.querySelectorAll(".meta").length'),0);
+  await toggleOption('compact');assert.equal(await evaluate('document.querySelectorAll(".meta").length'),0);
   assert.match(await evaluate('document.querySelector(".compact .late").textContent'),/逾期/);
   assert.match(await evaluate('document.querySelector(".compact [data-id=t1] .today").textContent'),/10:30/);
-  await click('.tune');await click('[data-act="sort"]');
+  await toggleOption('compact');await click('[data-act="sort"]');
   assert.equal(await evaluate('document.querySelectorAll(".panel .meta").length'),10);
   await selectRange('today');assert.equal(await evaluate('document.querySelectorAll(".panel .row").length'),5);
   await evaluate(`window.dialogResult={id:'t3'}`);await click('.top .primary');
@@ -657,7 +703,7 @@ async function verify(){
   assert.equal(await evaluate(`document.querySelector('.progress strong').textContent`),'1');
   assert.equal(await evaluate(`log.dialogs.at(-1)[0]`),'finished');
   assert.equal(await evaluate('document.querySelectorAll(`.panel[data-q="1"] .row`).length'),3);
-  await evaluate(`log.choose.push('done')`);await click('.tune');
+  await toggleOption('done');
   assert.equal(await evaluate(`document.querySelectorAll('.panel .row').length`),3);
   await click('.more');assert.match(await evaluate('document.querySelector(".done-heading").textContent'),/今日已完成 · 1/);
   await click('[data-act=zoom]');
@@ -731,7 +777,7 @@ async function verify(){
   assert.deepEqual(errors,[]);
   console.log('PASS: built pages / mock host, quadrant picker, consecutive assignments, drag, undo, progress, repeat completion day, filters, permissions, 300 rows, empty, settings, add and partial failure');
 }
-const timeout=setTimeout(()=>{proc.kill();process.exit(2)},40000);
+const timeout=setTimeout(()=>{proc.kill();process.exit(2)},60000);
 try {await verify()} finally {
   clearTimeout(timeout);
   if(ws?.readyState===1){ws.send(JSON.stringify({id:++seq,method:'Browser.close'}));ws.close()}

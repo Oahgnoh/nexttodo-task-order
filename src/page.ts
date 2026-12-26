@@ -2,8 +2,9 @@ import { assign, collapsedLimit, group, isDone, localDay, overviewLimit, type It
 import { localize, navigateChoices, problem, quadrantNames, tr } from './shared';
 import { keyFor, markDone, paths, readBoard, setPin } from './store';
 import { createPicker } from './picker';
+import { createFilters } from './filters';
 import { openFinished } from './finished';
-import { addLabel, allFolders, clearDueCache, doneLabel, paint, resetLabel,
+import { addLabel, allFolders, clearDueCache, paint,
   rootName, rulesLabel, sortNames, type Board, type View } from './view';
 import './page.css';
 
@@ -27,6 +28,7 @@ const picker = createPicker((id, q) => {
   const task = board?.data.tasks.find(t => t.id === id);
   if (task) void run(() => move(task, q));
 });
+const filters = createFilters(view, (at, which) => void run(() => menu(at, which)));
 
 // Renders replace the board. Keep the same control focused, never the next task's checkbox.
 function focusTarget() {
@@ -66,6 +68,7 @@ function draw() {
   paint(root, board, view);
   if (view.narrow) shrinkTiles();
   picker.sync(board);
+  filters.sync(board);
   if (target) {
     const next = root.querySelector<HTMLElement>(target) ?? root.querySelector<HTMLElement>('.tile[aria-pressed=true]');
     next?.focus({ preventScroll:true });
@@ -111,6 +114,7 @@ async function drain() {
         if (dirty) continue;
         board = undefined;
         picker.close();
+        filters.close();
         dragging = undefined;
         clearHighlight();
         dismiss();
@@ -339,18 +343,7 @@ async function menu(at: HTMLElement, which: string) {
   if (!board) return;
   const f = view.filter;
   const pick = (items: Choice[], value?: string) => nt.ui.choose(items, { at, value });
-  if (which === 'options') {
-    const check = (on: boolean) => on ? '✓ ' : '';
-    const opts = [choice('rules', rulesLabel()),
-      choice('starOnly', check(f.starOnly) + tr('只看标星', 'Starred only')),
-      choice('done', check(f.done) + doneLabel()),
-      choice('compact', check(view.compact) + tr('紧凑排列', 'Compact rows')),
-      choice('reset', resetLabel())];
-    if (view.narrow) opts.unshift(choice('folder', tr('文件夹', 'Folder')), choice('sort', tr('排序', 'Sort')));
-    const value = await pick(opts);
-    if (!value) return;
-    which = value;
-  }
+  if (which === 'options') return filters.open(board);
   if (which === 'rules') {
     await nt.ui.dialog('rules', {title: rulesLabel()});
     await refresh();
@@ -364,7 +357,7 @@ async function menu(at: HTMLElement, which: string) {
     if (value === 'new' || value === 'star' || value === 'due') f.sort = value;
   } else if (which === 'starOnly' || which === 'done') f[which] = !f[which];
   else if (which === 'compact') view.compact = !view.compact;
-  else if (which === 'reset') resetFilters();
+  else if (which === 'reset') { resetFilters(); filters.close(); }
   draw();
 }
 

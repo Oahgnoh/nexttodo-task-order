@@ -91,6 +91,15 @@ export async function checkAppearance({size,load,click,evaluate,settle,screensho
   assert.equal(await evaluate('document.querySelector("#assign section").scrollTop'),0);
   assert.ok(await evaluate(`(() => {const r=document.querySelector('#assign .close').getBoundingClientRect();return r.top>=0&&r.bottom<=innerHeight+1})()`));
   await click('#assign .close');await size(390,740);
+  await click('.tune');
+  for (const dark of [true,false]) {
+    await theme(dark);
+    const filters=await surface('#filters');
+    assert.ok(filters.fits && filters.alpha===255 && !filters.bottomRadius);
+    await contrast('#filters-label,#filters .link-label,#filters bdi');
+    await screenshot(dark?'filters-glass-dark':'filters-glass-light');
+  }
+  await click('#filters [data-option=close]');
   await size(320,640);await evaluate(`document.body.style.fontSize='20px';nt.context.language='en';fire('context')`);await settle();
   const clipped=await evaluate(`[...document.querySelectorAll('.top,.controls button,.ranges,.tile,.tile .title')]
     .filter(el=>el.clientWidth+1<el.scrollWidth).map(el=>el.className+': '+el.textContent.trim())`);

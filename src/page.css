@@ -13,7 +13,7 @@
 }
 #app button:focus-visible, #feedback button:focus-visible {outline:2px solid var(--nt-primary); outline-offset:-2px; z-index:1}
 #app button {touch-action:manipulation; scroll-margin-block:10px 84px}
-#app button:active {background:var(--nt-press)}
+#app button:active:where(:not(.progress,.primary)) {background:var(--nt-press)}
 #app[aria-busy=true] button,#app [aria-busy=true] {cursor:progress}
 #app .row[aria-busy=true] .circle {border-color:var(--nt-primary); background:var(--nt-primary-container)}
 #app svg {display:block; flex:none}
@@ -23,6 +23,9 @@
 .controls {flex-wrap:wrap; justify-content:space-between; gap:12px; padding:12px 0 14px; font-size:.9em}
 .wide .top {margin-left:auto}
 .top {flex:none; gap:8px}
+/* Preserve the button fills during a tap, including the native inbox button. */
+.top > * {touch-action:manipulation; -webkit-tap-highlight-color:transparent}
+.top > :active {opacity:.84}
 .toolbar {gap:clamp(10px,1.4vw,22px)}
 .controls button {white-space:nowrap}
 .ranges {flex:none; min-inline-size:312px}
@@ -155,19 +158,19 @@
 
 /* The same chooser sits within thumb reach on phones and in the center on wide screens. */
 html:has(dialog[open]) {overflow:hidden}
-#assign,#assign * {box-sizing:border-box}
-#assign {
+:is(#assign,#filters),:is(#assign,#filters) * {box-sizing:border-box}
+:is(#assign,#filters) {
   position:fixed; inset:0; margin:auto; padding:0; width:min(430px,100%); max-width:100%; max-height:95%;
   border:0; border-radius:var(--sheet-radius); background:var(--raised); overflow:hidden;
   font:inherit; overscroll-behavior:contain; box-shadow:var(--nt-card-edge);
 }
-#assign::backdrop {background:color-mix(in srgb,var(--nt-outline) 22%,transparent); -webkit-backdrop-filter:brightness(.72); backdrop-filter:brightness(.72)}
+:is(#assign,#filters)::backdrop {background:color-mix(in srgb,var(--nt-outline) 22%,transparent); -webkit-backdrop-filter:brightness(.72); backdrop-filter:brightness(.72)}
 @media not (prefers-reduced-transparency:reduce) {
-  #assign::backdrop {-webkit-backdrop-filter:brightness(.72) blur(4px); backdrop-filter:brightness(.72) blur(4px)}
+  :is(#assign,#filters)::backdrop {-webkit-backdrop-filter:brightness(.72) blur(4px); backdrop-filter:brightness(.72) blur(4px)}
 }
-.narrow ~ #assign {margin:auto auto 0; border-radius:var(--sheet-radius) var(--sheet-radius) 0 0}
-#assign section {max-height:94vh; max-height:94dvh; overflow:auto; overscroll-behavior:contain; padding:14px clamp(12px,4vw,20px) 20px}
-.narrow ~ #assign section {padding-bottom:calc(16px + env(safe-area-inset-bottom))}
+.narrow ~ :is(#assign,#filters) {margin:auto auto 0; border-radius:var(--sheet-radius) var(--sheet-radius) 0 0}
+:is(#assign,#filters) section {max-height:94vh; max-height:94dvh; overflow:auto; overscroll-behavior:contain; padding:14px clamp(12px,4vw,20px) 20px}
+.narrow ~ :is(#assign,#filters) section {padding-bottom:calc(16px + env(safe-area-inset-bottom))}
 #assign header {display:flex; align-items:flex-start; gap:8px; margin-bottom:15px}
 #assign header div {flex:1; min-width:0; padding-top:3px}
 #assign-label {display:block; font-size:.82em; font-weight:500; color:var(--muted); margin-bottom:4px}
@@ -178,6 +181,18 @@ html:has(dialog[open]) {overflow:hidden}
 #assign button:focus-visible {outline:2px solid var(--nt-primary); outline-offset:2px}
 #assign .close {display:grid; flex:none; place-items:center; width:44px; height:44px; padding:0; margin-right:-4px; border-radius:50%; background:none; color:var(--muted); box-shadow:none}
 #assign .close:is(:hover,:active) {background:var(--nt-press)}
+
+#filters {color:var(--nt-text); background:var(--backing); -webkit-tap-highlight-color:transparent}
+#filters section {padding:0 0 12px; scroll-padding-top:60px; overflow-wrap:anywhere}
+#filters header {display:flex; align-items:center; justify-content:space-between; gap:8px; position:sticky; top:0; z-index:1; padding:8px 4px 8px calc(var(--nt-card-margin,14px) + 4px); background:var(--backing)}
+#filters header strong {font-weight:600; font-size:1.06em}
+#filters nt-card {display:block; margin:0 var(--nt-card-margin,14px) 12px}
+#filters nt-row {cursor:pointer; touch-action:manipulation}
+#filters .link-label {display:flex; align-items:center; gap:10px; font-weight:500}
+#filters .link-label .io {color:var(--nt-primary)}
+#filters bdi {min-width:0; max-width:54%; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; font-size:.9em; color:var(--nt-text-variant)}
+#filters nt-switch, #filters header nt-button {flex:none}
+#filters [data-option=reset] {display:flex; margin-inline:var(--nt-card-margin,14px)}
 
 /* Phone: keep the four switches visible, with one list below the selection. */
 .narrow .controls {display:grid; grid-template-columns:minmax(0,1fr); gap:4px; padding:2px 0 4px; container:actions / inline-size}
@@ -252,7 +267,8 @@ html:has(dialog[open]) {overflow:hidden}
 }
 @media (prefers-reduced-motion:no-preference) {
   .circle,.row {transition:background-color .14s,color .14s,border-color .14s}
-  #app .primary:active,.complete:active .circle {transform:scale(.96)}
+  .top > * {transition:opacity .12s ease-out}
+  .complete:active .circle {transform:scale(.96)}
 }
 @media (max-width:1030px) {
   .wide .controls {font-size:.85em; gap:8px}

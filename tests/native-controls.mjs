@@ -69,13 +69,36 @@ export function mockHostControls() {
       this.shadowRoot.querySelector('[data-step="1"]').disabled=value===this.getAttribute('max');
     }
   });
+  customElements.define('nt-switch', class extends HTMLElement {
+    static observedAttributes = ['checked'];
+    connectedCallback() {
+      if (this.shadowRoot) return;
+      this.attachShadow({mode:'open'}).innerHTML=`<style>
+        :host{display:inline-flex}button{position:relative;width:46px;height:28px;border:0;border-radius:16px;background:var(--nt-rail)}
+        button::after{content:'';position:absolute;inset:4px auto auto 4px;width:20px;height:20px;background:white;border-radius:50%}
+        :host([checked]) button{background:var(--nt-primary)}:host([checked]) button::after{left:22px}
+      </style><button role="switch"></button>`;
+      this.shadowRoot.querySelector('button').onclick=()=>{
+        this.toggleAttribute('checked');this.dispatchEvent(new Event('change',{bubbles:true}));
+      };
+      this.attributeChangedCallback();
+    }
+    attributeChangedCallback() {
+      this.shadowRoot?.querySelector('button').setAttribute('aria-checked',String(this.hasAttribute('checked')));
+    }
+  });
   customElements.define('nt-row', class extends HTMLElement {
     connectedCallback() {
       if (this.shadowRoot) return;
       this.attachShadow({mode:'open'}).innerHTML=`<style>
-        :host{display:block}.row{display:flex;align-items:center;gap:12px;min-height:52px;padding:8px var(--nt-space)}
+        :host{display:block}.row{box-sizing:border-box;display:flex;align-items:center;gap:12px;min-height:52px;padding:8px var(--nt-space)}
         .main{flex:1;min-width:0;overflow-wrap:anywhere}.sub{color:var(--nt-text-variant);font-size:13px}
-      </style><div class="row"><div class="main"><slot></slot><div class="sub"><slot name="sub"></slot></div></div><slot name="end"></slot></div>`;
+        .chevron{flex:none;text-align:center;width:18px;color:var(--nt-text-variant);font-size:21px}
+      </style><div class="row"><div class="main"><slot></slot><div class="sub"><slot name="sub"></slot></div></div><slot name="end"></slot>${this.hasAttribute('chevron')?'<span class="chevron">›</span>':''}</div>`;
+      if(this.hasAttribute('clickable')){
+        this.shadowRoot.querySelector('.row').tabIndex=0;
+        this.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();this.click()}};
+      }
     }
   });
 }
