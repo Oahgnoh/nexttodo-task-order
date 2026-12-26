@@ -28,20 +28,40 @@ type Reveal = { id: string };
 let undo: (() => Promise<Reveal | void>) | undefined;
 let messageTimer: number;
 let optionsRevision = 0;
+let optionsTimer: number | undefined;
+let offscreen = false;
 const inboxArgs = inboxOnly ? readOptions(nt.context.args) : undefined;
 if (inboxArgs) {
   const {compact, grid, ...filter} = inboxArgs;
   Object.assign(view, {compact, grid, filter});
 }
 
-// A settings page uses a separate frame. Refresh only the four local switches;
-// the board's current folder, date and sort belong to this session.
-async function loadPreferences() {
+// On phones the settings sheet can cover the board without hiding or focusing
+// it. Sandboxed frames may not share broadcasts. Only probe the device key,
+// serially, while the phone board is visible; normal events take priority.
+function scheduleDisplayCheck(delay = 400) {
+  clearTimeout(optionsTimer);
+  if (inboxOnly || !view.narrow || !board || document.hidden || offscreen) return;
+  optionsTimer = window.setTimeout(() => void loadPreferences(true), delay);
+}
+
+// Refresh only the four local switches; folder, date and sort are session state.
+async function loadPreferences(quiet = false) {
   if (inboxOnly) return;
+  clearTimeout(optionsTimer);
   const revision = ++optionsRevision;
-  const raw = await nt.device.storage.get(optionsKey).catch(error => { void nt.ui.toast(problem(error)); });
+  let raw: unknown;
+  try { raw = await nt.device.storage.get(optionsKey); }
+  catch (error) {
+    if (revision !== optionsRevision) return;
+    scheduleDisplayCheck(5000);
+    if (!quiet) void nt.ui.toast(problem(error));
+    return;
+  }
+  if (revision !== optionsRevision) return;
+  scheduleDisplayCheck();
   const options = readOptions(raw);
-  if (!options || revision !== optionsRevision) return;
+  if (!options) return;
   if (view.grid === options.grid && view.compact === options.compact && view.filter.starOnly === options.starOnly && view.filter.done === options.done) return;
   if (view.narrow && view.grid !== options.grid && view.focus !== null) zoom(null);
   view.filter.starOnly = options.starOnly;
@@ -186,7 +206,9 @@ async function drain() {
         return;
       }
       if (dirty) continue;
+      const firstLoad = !board;
       board = snapshot;
+      if (firstLoad) scheduleDisplayCheck();
       if (view.filter.folder && view.filter.folder !== 'root' && !paths(board.data).has(view.filter.folder)) view.filter.folder = '';
       draw();
     }
@@ -448,8 +470,11 @@ async function add(q: Q): Promise<void> {
 async function clearStar() {
   if (!view.filter.starOnly) return;
   ++optionsRevision;
-  await nt.device.storage.set(optionsKey, {...view.filter, compact:view.compact, grid:view.grid, starOnly:false});
-  view.filter.starOnly = false;
+  clearTimeout(optionsTimer);
+  try {
+    await nt.device.storage.set(optionsKey, {...view.filter, compact:view.compact, grid:view.grid, starOnly:false});
+    view.filter.starOnly = false;
+  } finally { scheduleDisplayCheck(); }
 }
 
 async function menu(at: HTMLElement, which: string) {
@@ -606,6 +631,7 @@ function resize() {
   if (narrow !== view.narrow && view.focus !== null) zoom(null);
   if (narrow) view.inbox = false;
   view.narrow = narrow;
+  scheduleDisplayCheck();
   draw();
 }
 let midnightTimer: number | undefined;
@@ -629,17 +655,19 @@ if (!inboxOnly) {
   window.addEventListener('focus', resumeDisplay);
   window.addEventListener('pageshow', resumeDisplay);
   // A host can hide and re-show an embedded page without giving it focus.
-  let offscreen = false;
   new IntersectionObserver(entries => {
     for (const entry of entries) {
-      if (entry.isIntersecting && offscreen) resumeDisplay();
+      const wasOffscreen = offscreen;
       offscreen = !entry.isIntersecting;
+      if (offscreen) clearTimeout(optionsTimer);
+      else if (wasOffscreen) resumeDisplay();
     }
   }).observe(root);
 }
 nt.on('context', () => { clearDueCache(); resize(); midnight(); void refresh(); });
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden) { clearDueCache(); midnight(); void refresh(); }
+  if (document.hidden) clearTimeout(optionsTimer);
+  else { clearDueCache(); midnight(); void refresh(); }
 });
 midnight();
 void refresh().then(() => {

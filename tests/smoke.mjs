@@ -188,12 +188,41 @@ async function checkDisplayLatency(){
   assert.ok(await evaluate(`local.get('board-filters').grid && !!document.querySelector('#app.tiled') && taskReads===0`));
   await evaluate(`window.noSpace=true;toggleGrid()`);await settle();
   assert.ok(await evaluate(`!!settingsFrame.contentDocument.querySelector('#retry-save') && !!document.querySelector('#app.tiled')`));
-  await evaluate(`settingsFrame.remove();nt.data=previousData;window.noSpace=false`);
+  await evaluate(`settingsFrame.remove();window.noSpace=false`);
+
+  // A sandboxed phone settings frame can write device storage but cannot
+  // broadcast to the board. Returning from the sheet need not focus the page.
+  const isolated=settings.replace('nt.context.place="settings"','window.BroadcastChannel=undefined;nt.context.place="settings"');
+  await evaluate(`new Promise(resolve=>{const f=window.settingsFrame=document.createElement('iframe');
+    f.hidden=true;f.onload=()=>resolve(true);f.srcdoc=${JSON.stringify(isolated)};document.body.append(f)})`);
+  for (const grid of [false,true]) {
+    const state=await evaluate(`(async()=>{
+      const start=performance.now(), selector=${JSON.stringify(grid?'#app.tiled':'.tiles')};
+      toggleGrid();
+      while(!document.querySelector(selector) && performance.now()-start<1200) await new Promise(r=>setTimeout(r,20));
+      return {saved:local.get('board-filters').grid,painted:!!document.querySelector(selector),taskReads,ms:Math.round(performance.now()-start)};
+    })()`);
+    console.log('Phone layout without broadcast, host events or taps:',state);
+    assert.ok(state.saved===grid && state.painted && state.taskReads===0,'layout must switch both ways without touching the board');
+  }
+  await evaluate(`settingsFrame.remove();nt.data=previousData`);
 
   // Two foreground notifications, with the stale storage response arriving last.
   await evaluate(`{const get=nt.device.storage.get;nt.device.storage.get=()=>new Promise(r=>{window.stale=()=>r({...local.get('board-filters'),grid:false})});
     window.dispatchEvent(new Event('focus'));nt.device.storage.get=get;window.dispatchEvent(new Event('pageshow'));stale()}`);
   await settle();assert.ok(await evaluate(`!!document.querySelector('#app.tiled')`));
+
+  // No device polling while hidden or wide. Returning to the board should
+  // immediately pick up a switch changed while the WebView was hidden.
+  await evaluate(`window.readCount=0;window.originalGet=nt.device.storage.get;
+    nt.device.storage.get=k=>{readCount++;return originalGet(k)};
+    Object.defineProperty(document,'hidden',{value:true,configurable:true});document.dispatchEvent(new Event('visibilitychange'));
+    local.get('board-filters').grid=false`);
+  await wait(550);assert.equal(await evaluate('readCount'),0);
+  await evaluate(`delete document.hidden;document.dispatchEvent(new Event('visibilitychange'))`);await settle();
+  assert.ok(await evaluate(`!!document.querySelector('.tiles')`));
+  await size(980,740);await evaluate('readCount=0');await wait(550);
+  assert.equal(await evaluate('readCount'),0);
 }
 async function checkDisplaySettings(){
   await size(320,640);await load('settings','#option-grid');
@@ -552,6 +581,7 @@ async function checkNativeSettings() {
         options:[...target.querySelectorAll('option')].map(o=>o.textContent),color:getComputedStyle(selected).backgroundColor,glass:document.documentElement.hasAttribute('data-glass')};})()`);
     assert.deepEqual(state,{tags:['NT-STEPPER','NT-SEGMENTED','NT-BUTTON'],fits:true,options:lang==='zh'?['待分配','暂时搁置']:['Inbox','Later'],color:dark?'rgb(40, 61, 98)':'rgb(217, 242, 233)',glass});
     assert.deepEqual(await evaluate(`[...document.querySelectorAll('#rules nt-card')].map(el=>el.getAttribute('label'))`),lang==='zh'?['看板显示','分类规则']:['Board display','Classification rules']);
+    assert.equal(await evaluate(`document.querySelector('#rules nt-card').getBoundingClientRect().top`),0);
     assert.ok(await evaluate(`document.querySelector('#option-grid').getBoundingClientRect().top<document.querySelector('#urgent-days').getBoundingClientRect().top`));
     await screenshot(dark?'rules-narrow-dark':'rules-wide');
   }
@@ -563,6 +593,7 @@ async function checkNativeSettings() {
   await clickNative('#undated-placement','[data-value="later"]');await click('#finish');
   assert.deepEqual(await evaluate('memory.get("rules")'),{days:30,undatedInbox:false});
   await load('settings','#urgent-days');await evaluate(`nt.context.place='settings';fire('context')`);
+  assert.equal(await evaluate(`document.querySelector('#rules nt-card').getBoundingClientRect().top`),0);
   assert.deepEqual(await evaluate(`[...document.querySelectorAll('#rules nt-card')].map(el=>el.getAttribute('label'))`),['看板显示','分类规则']);
   await clickNative('#urgent-days','[data-step="1"]');
   assert.ok(await evaluate(`!document.querySelector('#finish') && memory.get('rules')?.days===2 && !log.close.length`));
