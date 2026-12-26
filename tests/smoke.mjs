@@ -167,10 +167,11 @@ async function checkToolbar(){
       aligned:Math.abs(range.y+range.height/2-tune.y-tune.height/2)<1,
       fits:range.left>=0 && range.right<=tune.left && tune.right<=innerWidth,
       target:tune.width>=44 && tune.height>=44,
-      readable:segments.length===4 && segments.every(b=>b.getBoundingClientRect().height>=40 && b.scrollWidth<=b.clientWidth+1)
+      nativeHeight:segments.every(b=>b.offsetHeight===parseFloat(getComputedStyle(b).minHeight)),
+      readable:segments.length===4 && segments.every(b=>b.scrollWidth<=b.clientWidth+1)
     };
   })()`);
-  assert.deepEqual(row,{aligned:true,fits:true,target:true,readable:true});
+  assert.deepEqual(row,{aligned:true,fits:true,target:true,nativeHeight:true,readable:true});
 }
 async function checkLayout(width){
   await checkToolbar();

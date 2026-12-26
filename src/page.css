@@ -188,11 +188,10 @@ html:has(dialog[open]) {overflow:hidden}
 .narrow .toolbar {gap:6px}
 .narrow .ranges {flex:1; min-inline-size:0}
 .narrow .tools {flex:none}
-/* The native segments have fixed inner padding. Fit their labels without shrinking
-   the 44px settings target or losing the row's touch height. */
+/* Keep the native segments centered at their own height beside the 44px settings target. */
 @container actions (max-width:361px) {
   .narrow .toolbar {gap:2px}
-  .narrow .ranges {zoom:.92; align-self:stretch}
+  .narrow .ranges {zoom:.92}
 }
 @container actions (max-width:337px) {
   .narrow .ranges {zoom:.85}
