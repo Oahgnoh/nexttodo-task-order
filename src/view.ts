@@ -1,5 +1,5 @@
 import { collapsedLimit, group, isDone, localDay, type Criteria, type Item, type Q } from './model';
-import { escape as esc, quadrantNames, tr } from './shared';
+import { escape as esc, quadrantHints, quadrantNames, tr } from './shared';
 import { paths, type readBoard } from './store';
 import { icon, quadrantIcons, symbols } from './icons';
 
@@ -42,8 +42,7 @@ export function paint(root: HTMLElement, board: Board, view: View) {
   const today = localDay();
   const { groups, counts, total, completed } = group(data, pinned, { ...filter, ...rules }, today);
   const names = quadrantNames();
-  const hints = [tr('重要且紧急', 'Important · Urgent'), tr('重要不紧急', narrow ? 'Important only' : 'Important · Not urgent'),
-    tr('紧急不重要', narrow ? 'Urgent only' : 'Urgent · Less important'), tr('不重要不紧急', 'Neither')];
+  const hints = quadrantHints();
   const folders = paths(data);
   const rootTitle = rootName(board);
   const folder = filter.folder === 'root' ? rootTitle : folders.get(filter.folder) || allFolders();
@@ -78,15 +77,18 @@ export function paint(root: HTMLElement, board: Board, view: View) {
   const chips = (filter.starOnly ? chip('clear-star',tr('只看标星','Starred only')) : '')
     + (filter.folder ? chip('clear-folder',folder) : '');
 
-  function row(t: Item) {
+  function row(t: Item, bucket: number) {
     const done = isDone(t);
     const waiting = t.status === 'waiting';
     const due = t.due;
     const id = esc(t.id);
     const folderText = t.folder_id ? folders.get(t.folder_id) || tr('其他文件夹', 'Other folder') : rootTitle;
     const fixed = pinned.has(t.id);
-    const move = fixed ? tr('已手动指定 · 调整象限', 'Pinned · Change quadrant')
-      : narrow ? tr('调整象限', 'Change quadrant') : tr('调整象限，可拖动', 'Change quadrant or drag');
+    const inTray = bucket === 4;
+    const move = inTray ? tr('分配象限', 'Assign quadrant') : tr('调整象限', 'Change quadrant');
+    const moveLabel = [move, fixed ? tr('已固定','Pinned') : '', narrow ? '' : tr('可拖动','Draggable'), t.title].filter(Boolean).join(' · ');
+    const moveIcon = fixed ? icon('pin') : narrow ? '<span class="matrix-icon" aria-hidden="true"><i></i><i></i><i></i><i></i></span>' : icon('grip','grip');
+    const moveContent = inTray && narrow ? `<span class="assign-label">${fixed ? icon('pin') : ''}${tr('分配','Assign')}</span>` : moveIcon;
     const complete = done ? (due?.repeat ? tr('查看重复事项','View recurring task') : tr('恢复待办', 'Reopen')) : tr('完成', 'Complete');
     const date = due ? `<span class="date${!done && due.date < today ? ' late' : !done && due.date === today ? ' today' : ''}">${compact ? '' : icon('clock')}<span data-date="${id}">${esc(due.date)}</span></span>` : '';
     return `<article class="row${done ? ' done' : ''}${waiting ? ' waiting' : ''}" data-id="${id}" draggable="${!narrow && !done}">
@@ -95,7 +97,7 @@ export function paint(root: HTMLElement, board: Board, view: View) {
         <span class="task-title"><span class="text">${esc(t.title)}</span>${t.starred ? icon('star','star') : ''}${waiting ? `<small>${tr('等待中', 'Waiting')}</small>` : ''}</span>
         ${compact ? date : `<span class="meta">${date}${due ? '<i aria-hidden="true"></i>' : ''}<span title="${esc(folderText)}">${due ? '' : icon('folder')}<span class="folder-path"><bdi>${esc(folderText)}</bdi></span></span></span>`}
       </button>
-      ${done ? '' : `<button class="move${fixed ? ' pinned' : ''}" data-act="move" ${label(`${move} · ${t.title}`)}>${fixed ? icon('pin') : icon(narrow ? 'dots' : 'grip', 'grip')}</button>`}
+      ${done ? '' : `<button class="move${fixed ? ' pinned' : ''}" data-act="move" aria-haspopup="dialog" aria-controls="assign" ${label(moveLabel)}>${moveContent}</button>`}
     </article>`;
   }
   function stack(i: number) {
@@ -111,7 +113,7 @@ export function paint(root: HTMLElement, board: Board, view: View) {
     const toggle = items.length > collapsed && selection !== i
       ? `<button class="more" data-act="more" aria-expanded="${expanded}">${expanded ? tr('收起列表', 'Show fewer') : tr(`展开其余 ${items.length - collapsed} 项`, `Show ${items.length - collapsed} more`)}${icon('down')}</button>` : '';
     const divider = `<span class="done-heading">${tr('今日已完成','Done today')} · ${items.length - firstDone}</span>`;
-    return items.slice(0,limit).map((item,n) => (n === firstDone ? divider : '') + row(item)).join('') + toggle;
+    return items.slice(0,limit).map((item,n) => (n === firstDone ? divider : '') + row(item,i)).join('') + toggle;
   }
   function panel(i: number) {
     if (selection !== null && selection !== i) return '';
@@ -126,7 +128,7 @@ export function paint(root: HTMLElement, board: Board, view: View) {
   root.innerHTML = `${symbols}
     <div class="controls">${narrow ? actions + tools : tools + actions}</div>
     ${chips ? `<div class="chips">${chips}</div>` : ''}
-    ${view.inbox ? `<section class="tray" data-q="4"><header><strong>${names[4]}</strong><span class="hint">${narrow ? tr('点右侧图标分配', 'Use the right-hand control') : tr('拖到下方象限，或点右侧图标分配', 'Drag to a quadrant or use the right-hand control')}</span><button data-act="inbox" ${label(tr('收起', 'Collapse'))}>${icon('close')}</button></header><div class="stack">${stack(4)}</div></section>` : ''}
+    ${view.inbox ? `<section class="tray" data-q="4"><header><strong>${names[4]}</strong><span class="hint">${narrow ? tr(`剩余 ${counts[4]} 项`, `${counts[4]} left`) : tr('拖到下方象限，或点右侧图标分配', 'Drag to a quadrant or use the right-hand control')}</span><button data-act="inbox" ${label(tr('收起', 'Collapse'))}>${icon('close')}</button></header><div class="stack">${stack(4)}</div></section>` : ''}
     ${narrow ? `<nav class="tiles${counts.slice(0,4).some(n => n >= 100) ? ' many' : ''}" aria-label="${tr('选择象限', 'Choose quadrant')}">${hints.map((_,i) => `<button class="tile" data-q="${i}" data-act="tile" aria-pressed="${active === i}" tabindex="${active === i ? 0 : -1}">${head(i)}</button>`).join('')}</nav>` : ''}
     <div class="board${selection !== null ? ' single' : ''}">${hints.map((_,i) => panel(i)).join('')}</div>`;
   root.setAttribute('aria-busy', 'false');

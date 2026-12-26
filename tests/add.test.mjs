@@ -7,10 +7,11 @@ import { fileURLToPath } from "node:url";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const html = fs.readFileSync(path.join(root, "add.html"), "utf8");
 const source = fs.readFileSync(path.join(root, "src", "add.ts"), "utf8");
+const choices = fs.readFileSync(path.join(root, "src", "choices.ts"), "utf8");
 const css = fs.readFileSync(path.join(root, "src", "add.css"), "utf8");
 
 const selectors = [
-  "task-title", "star-toggle", "quadrant-auto",
+  "task-title", "star-toggle",
   "folder-pick", "folder-clear",
   "date-pick", "date-clear", "time-pick", "time-clear", "save", "cancel", "error",
 ];
@@ -23,7 +24,8 @@ test("add dialog is wired as an isolated HTML entry", () => {
 
 test("stable headless selectors are present", () => {
   for (const selector of selectors) assert.match(source, new RegExp(`data-testid=\\"${selector}\\"`), selector);
-  assert.match(source, /data-testid="quadrant-\$\{item\.value\}"/);
+  assert.match(source, /placementGrid\(state\.q\)/);
+  assert.match(choices, /data-testid="quadrant-\$\{auto \? 'auto' : q\}"/);
 });
 
 test("submit uses one task.create and guards duplicate creation", () => {

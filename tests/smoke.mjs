@@ -55,7 +55,8 @@ function mock() {
     format:{due:async d=>`${d.date<date(0)?'逾期 1 天':d.date===date(0)?'今天':Number(d.date.slice(5,7))+'月'+Number(d.date.slice(8))+'日'}${d.time?' '+d.time:''}`,date:async d=>d},
       ui:{choose:async options=>{log.options=options;return log.choose.shift()??null},open:async id=>log.open.push(id),
       close:async arg=>{if(window.closeFailures){window.closeFailures--;throw {code:'too_fast'}}log.close.push(arg)},
-      toast:async text=>log.toast.push(text),confirm:async()=>true,sound:async()=>{},onBack:()=>()=>{},
+      toast:async text=>log.toast.push(text),confirm:async()=>true,sound:async()=>{},
+      onBack:handler=>{const back=window.back=()=>{window.back=null;handler()};return ()=>{if(window.back===back)window.back=null}},
       dialog:async(id,o)=>{log.dialogs.push([id,o]);const result=window.dialogResult??null;window.dialogResult=null;return result},pickDate:async()=>date(1),pickTime:async()=>'19:15',pickFolder:async()=>'f2'},
   };
   document.addEventListener('DOMContentLoaded',()=>{
@@ -156,6 +157,75 @@ async function checkLayout(width){
   assert(metrics.width<=width+1);assert.deepEqual(metrics.clipped,[]);assert.equal(metrics.overlaps,false);
   assert.equal(metrics.visibleGlyphs,4);
 }
+const destination = q => `#assign button[data-q="${q}"]`;
+async function checkAssignment(){
+  await size(390,714,2);await load('index','.panel');
+  await click('.tray-btn');
+  const first='.tray .row .move';
+  assert.equal(await evaluate(`document.querySelector('.assign-label').textContent`),'分配');
+  const id=await evaluate(`document.querySelector('.tray .row').dataset.id`);
+  await click(first);
+  assert.equal(await evaluate(`document.querySelector('#assign-task').textContent===fixture.tasks.find(t=>t.id==='${id}').title`),true);
+  assert.equal(await evaluate(`document.querySelector('#assign [aria-current=true] small').textContent`),'待分配');
+  assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('#assign .quadrant-card'),b=>b.dataset.q)`),['0','1','2','3','-1','4']);
+  assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('#assign .quadrant-card'),b=>b.querySelector('.glyph use').getAttribute('href'))`),['#bolt','#plan','#chat','#pause','#auto','#inbox']);
+  assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('#assign .quadrant-card'),b=>b.querySelector('strong').textContent).slice(0,4)`),['立即处理','计划安排','尽快协调','暂时搁置']);
+  assert.equal(await evaluate(`new Set([...document.querySelectorAll('#assign .quadrant-card')].slice(0,4).map(b=>getComputedStyle(b).backgroundColor)).size`),4);
+  assert.equal(await evaluate(`Array.from(document.querySelectorAll('.tile')).every((tile,i)=>getComputedStyle(tile).getPropertyValue('--tone')===getComputedStyle(document.querySelectorAll('#assign .quadrant-card')[i]).getPropertyValue('--tone'))`),true);
+  for(const width of [320,390]) {
+    await size(width,714,2);
+    assert.ok(await evaluate(`Array.from(document.querySelectorAll('#assign button')).every(b=>{
+      const r=b.getBoundingClientRect();return r.width>=44 && r.height>=44 && b.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+    })`));
+    assert.ok(await evaluate(`[...document.querySelectorAll('#assign .quadrant-copy > *')].every(el=>el.clientHeight<1.1*parseFloat(getComputedStyle(el).lineHeight))`));
+  }
+  await screenshot('assign');
+  await keyboard(destination(0),'ArrowDown');
+  assert.equal(await evaluate('document.activeElement.dataset.q'),'2');
+  await keyboard(destination(2),'Escape');
+  assert.ok(await evaluate(`!document.querySelector('#assign').open && document.activeElement.matches('.tray .move') && !window.back`));
+  await click(first);await evaluate('window.back()');await settle();
+  assert.equal(await evaluate(`document.querySelector('#assign').open`),false);
+  await click(first);await click('#assign .close');await click(first);await click('#assign');
+  await click(first);await click(destination(-1));
+  assert.equal(await evaluate('log.writes.length+log.ops.length'),0);
+  await evaluate('window.noSpace=true');await click(first);await click(destination(0));
+  assert.ok(await evaluate(`log.toast.at(-1).includes('操作太频繁') && !log.writes.length && document.querySelectorAll('.tray .move').length===2`));
+  await evaluate('window.noSpace=false');
+  await click(first);await click(destination(1));
+  assert.ok(await evaluate(`document.querySelector('#feedback').textContent.includes(fixture.tasks.find(t=>t.id==='${id}').title)`));
+  assert.equal(await evaluate(`memory.get('q:${id}')`),1);
+  assert.equal(await evaluate(`document.querySelectorAll('.tray .move').length`),1);
+  assert.equal(await evaluate(`document.activeElement.matches('.tray .move')`),true);
+  await click('#feedback [data-show]');
+  assert.equal(await evaluate(`document.querySelector('.panel .targeted').dataset.id`),id);
+  await click('#feedback button');
+  assert.equal(await evaluate(`document.querySelector('.tray .targeted').dataset.id`),id);
+  await click(first);await click(destination(2));
+  await click(first);await click(destination(3));
+  assert.ok(await evaluate(`!document.querySelector('.tray') && document.querySelector('.panel').dataset.q==='3' && !!document.querySelector('.panel .targeted')`));
+  await click('.panel .targeted .move');
+  assert.equal(await evaluate(`document.querySelector('#assign [aria-current=true]').dataset.q`),'3');
+  await click('#assign button[data-q="-1"] small');
+  assert.equal(await evaluate(`document.querySelectorAll('.tray .move').length`),1);
+  assert.equal(await evaluate('log.ops.length'),0);
+  await click(first);await click(destination(4));
+  assert.ok(await evaluate(`!!document.querySelector('.tray .assign-label .io')`));
+  await click(first);
+  await evaluate(`nt.context.language='en';nt.context.theme.dark=true;fire('context')`);await settle();
+  assert.equal(await evaluate(`document.querySelector('#assign-label').textContent`),'Assign quadrant');
+  await screenshot('assign-dark');
+  await evaluate(`document.body.style.fontSize='20px';fixture.tasks.find(t=>memory.get('q:'+t.id)===4).title='<b>long</b>'.repeat(30);fire('data')`);await settle();
+  assert.equal(await evaluate(`document.querySelectorAll('#assign-task b').length`),0);
+  for(const [w,h] of [[320,550],[600,290],[950,700]]){
+    await size(w,h);
+    assert.ok(await evaluate(`(() => { const d=document.querySelector('#assign');return d.open && d.scrollWidth<=d.clientWidth && d.getBoundingClientRect().bottom<=innerHeight+1 && [...d.querySelectorAll('button')].every(b=>b.clientHeight>=44 && b.scrollWidth<=b.clientWidth+1) })()`));
+  }
+  const n=await evaluate('log.writes.length');
+  await evaluate(`fixture.tasks.find(t=>memory.get('q:'+t.id)===4).status='done';fire('data')`);await settle();
+  assert.ok(await evaluate(`!document.querySelector('#assign').open && !window.back`));
+  assert.equal(await evaluate('log.writes.length'),n);
+}
 async function verify(){
   const plugin=JSON.parse(readFileSync(path.join(root,'dist/plugin/plugin.json'),'utf8'));
   const page=plugin.pages.find(p=>p.id==='matrix');
@@ -224,8 +294,7 @@ async function verify(){
   const [dialog,options]=await evaluate('log.dialogs.at(-1)');
   assert.equal(dialog,'add');assert.equal(options.args.q,2);
   assert.deepEqual(options.args.rules,{days:1,undatedInbox:true});
-  await evaluate('log.choose.push("0")');await click('.move');assert.equal(await evaluate('memory.get("q:t6")'),0);
-  assert.equal(await evaluate('log.options.find(option=>option.value==="2").label'),'尽快协调');
+  await click('.move');await click(destination(0));assert.equal(await evaluate('memory.get("q:t6")'),0);
   await click('#feedback button');assert.equal(await evaluate('memory.has("q:t6")'),false);
   await size(1140,780);
   await evaluate(`{const row=document.querySelector('.row'),target=row.closest('.panel'),dt=new DataTransfer();
@@ -234,7 +303,7 @@ async function verify(){
   await evaluate(`{const src=document.querySelector('.row'),target=document.querySelectorAll('.panel')[2],dataTransfer=new DataTransfer();for(const [el,event] of [[src,'dragstart'],[target,'dragover'],[target,'drop']])el.dispatchEvent(new DragEvent(event,{bubbles:true,cancelable:true,dataTransfer}));}`);await settle();
   assert.equal(await evaluate('memory.get("q:t0")'),2);assert.equal(await evaluate('log.ops.length'),0);
   assert.match(await evaluate('document.querySelector("#feedback").textContent'),/尽快协调/);
-  await evaluate('log.choose.push("auto")');await click('[data-id="t0"] .move');assert.equal(await evaluate('memory.has("q:t0")'),false);
+  await click('[data-id="t0"] .move');await click(destination(-1));assert.equal(await evaluate('memory.has("q:t0")'),false);
   await click('.complete');assert.equal(await evaluate('document.querySelector(".progress strong").textContent'),'4/13');
   assert.match(await evaluate('document.querySelector("#feedback").textContent'),/提交首页改版设计稿/);
   await click('#feedback button');assert.equal(await evaluate('document.querySelector(".progress strong").textContent'),'3/13');
@@ -293,7 +362,7 @@ async function verify(){
     ];
     memory.clear();memory.set('q:source',2);fire('data');
   })()`);await settle();
-  await evaluate('log.choose.push("1")');await click('[data-id="source"] .move');
+  await click('[data-id="source"] .move');await click(destination(1));
   const movedIds=await evaluate('[...document.querySelectorAll(`[data-q="1"] .row`)].map(row=>row.dataset.id)');
   assert.equal(movedIds.length,12,JSON.stringify(movedIds));
   assert.equal(await evaluate('document.querySelector(`[data-id="source"]`).classList.contains("targeted")'),true);
@@ -376,8 +445,9 @@ async function verify(){
   await click('[data-testid="save"]');assert.equal(await evaluate('log.close.at(-1).q'),1);
   await size(650,790);await load('add','#task-title');await evaluate(`window.noSpace=true;document.querySelector('#task-title').value='partial'`);await click('[data-testid="save"]');
   assert.equal(await evaluate('log.ops.length'),1);assert.equal(await evaluate('log.close.at(-1)?.q'),-1);
+  await checkAssignment();
   assert.deepEqual(errors,[]);
-  console.log('PASS: built pages / mock host, drag, undo, progress, filters, permissions, 300 rows, empty, settings, add and partial failure');
+  console.log('PASS: built pages / mock host, quadrant picker, consecutive assignments, drag, undo, progress, filters, permissions, 300 rows, empty, settings, add and partial failure');
 }
 const timeout=setTimeout(()=>{proc.kill();process.exit(2)},40000);
 try {await verify()} finally {

@@ -1,17 +1,10 @@
 import "./add.css";
 import type { PluginOp } from "@nexttodo/plugin";
 import { escape as esc, navigateChoices, quadrantNames, tr as t } from "./shared";
-import { icon, quadrantIcons, symbols } from "./icons";
+import { icon, symbols } from "./icons";
+import { placementGrid } from "./choices";
 import { assign, localDay } from "./model";
 import { paths, readRules } from "./store";
-
-const QUADRANTS = [
-  { value: 0, hintZh: "重要且紧急", hintEn: "Important and urgent" },
-  { value: 1, hintZh: "重要不紧急", hintEn: "Important, not urgent" },
-  { value: 2, hintZh: "紧急不重要", hintEn: "Urgent, not important" },
-  { value: 3, hintZh: "不重要不紧急", hintEn: "Not important, not urgent" },
-  { value: 4, hintZh: "稍后再决定", hintEn: "Decide later" },
-];
 
 const app = document.querySelector<HTMLElement>("#app");
 const state: {
@@ -47,7 +40,7 @@ let rules = readRules(null);
 function destination() {
   const q = state.q === -1 ? assign({starred:state.starred, due:state.date ? {date:state.date} : null},
     localDay(), rules.days, rules.undatedInbox) : state.q;
-  return `<span>${state.q === -1 ? t('自动','Auto') : t('固定','Pinned')} · </span><span class="selection-label">${quadrantNames()[q]}</span>`;
+  return `<span>${state.q === -1 ? t('自动','Auto') : t('固定','Pinned')} · </span><span class="selection-label" data-q="${q}">${quadrantNames()[q]}</span>`;
 }
 
 function normalizeQ(value: unknown): number {
@@ -77,19 +70,12 @@ function render(focus?: string): void {
   focus ??= focused?.dataset.testid;
   const caret = focused instanceof HTMLInputElement ? [focused.selectionStart,focused.selectionEnd] : null;
   document.documentElement.lang = state.language === 'zh' ? 'zh-CN' : 'en';
-  const names = quadrantNames();
   const folderName = state.folderPending ? t("正在读取文件夹…", "Loading folder…")
     : state.folderLabel || (state.folder ? t("已选择文件夹", "Folder selected") : t("根目录", "Root folder"));
   const dateLabel = state.date || t("未设置", "Not set");
   const timeLabel = state.time || (state.date ? t("未设置", "Not set") : t("请先选择日期", "Choose a date first"));
   const saveLabel = state.submitting ? t("正在添加…", "Adding…")
     : state.createdId ? t("重试关闭", "Retry close") : t("添加事项", "Add task");
-  const quadrantCard = (item: typeof QUADRANTS[number]) => `
-    <button type="button" class="quadrant-card ${state.q === item.value ? "is-selected" : ""}" data-testid="quadrant-${item.value}" data-q="${item.value}" role="radio" aria-checked="${state.q === item.value}" tabindex="${state.q === item.value ? 0 : -1}">
-      <span class="glyph">${icon(quadrantIcons[item.value])}</span>
-      <span class="quadrant-copy"><strong>${names[item.value]}</strong><small>${t(item.hintZh, item.hintEn)}</small></span>
-      ${state.q === item.value ? icon("check") : ""}
-    </button>`;
   const error = app.dataset.error || "";
   app.innerHTML = `${symbols}
     <section class="add-shell" data-testid="add-shell">
@@ -100,13 +86,7 @@ function render(focus?: string): void {
       </div>
       <section class="section" aria-labelledby="quadrant-label">
         <div class="section-head"><h2 id="quadrant-label">${t("放入象限", "Placement")}</h2><span class="placement" aria-live="polite" data-testid="quadrant-value">${destination()}</span></div>
-        <div class="quadrant-grid" role="radiogroup" aria-label="${t("选择象限", "Choose quadrant")}">
-          ${QUADRANTS.filter((item) => item.value < 4).map(quadrantCard).join("")}
-          <button type="button" class="quadrant-card auto ${state.q === -1 ? "is-selected" : ""}" data-testid="quadrant-auto" data-q="-1" role="radio" aria-checked="${state.q === -1}" tabindex="${state.q === -1 ? 0 : -1}">
-            <span class="glyph">${icon("auto")}</span><span class="quadrant-copy"><strong>${t("自动分类", "Auto classify")}</strong><small>${t("按标星和截止日期", "Star and due date")}</small></span>${state.q === -1 ? icon("check") : ""}
-          </button>
-          ${quadrantCard(QUADRANTS[4])}
-        </div>
+        ${placementGrid(state.q)}
       </section>
       <section class="section details" aria-label="${t("事项属性", "Task details")}">
         <div class="detail-row">
@@ -321,7 +301,7 @@ function bind(): void {
       void submit();
     }
   });
-  const cards = [...document.querySelectorAll<HTMLButtonElement>('[data-q]')];
+  const cards = [...document.querySelectorAll<HTMLButtonElement>('.quadrant-card')];
   cards.forEach(button => {
     button.addEventListener('click', () => {
       if (state.submitting || state.q === Number(button.dataset.q)) return;

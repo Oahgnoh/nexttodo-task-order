@@ -6,12 +6,17 @@ export const quadrantNames = () => [
   tr('暂时搁置', 'Later'), tr('待分配', 'Inbox'),
 ];
 
+export const quadrantHints = () => [
+  tr('重要且紧急', 'Important & urgent'), tr('重要不紧急', 'Important only'),
+  tr('紧急不重要', 'Urgent only'), tr('不重要不紧急', 'Neither'),
+];
+
 export function localize() {
   document.documentElement.lang = tr('zh-CN', 'en');
 }
 
-/** A single Tab stop per choice group; arrow keys select as well as focus. */
-export function navigateChoices(event: KeyboardEvent, current: HTMLButtonElement, columns?: number) {
+/** Arrow keys select in radio groups, but only move focus for immediate actions. */
+export function navigateChoices(event: KeyboardEvent, current: HTMLButtonElement, columns?: number, select = true) {
   if (event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
   const buttons = [...current.parentElement!.querySelectorAll('button')];
   const index = buttons.indexOf(current);
@@ -27,8 +32,8 @@ export function navigateChoices(event: KeyboardEvent, current: HTMLButtonElement
   }
   event.preventDefault();
   const target = buttons[(next + buttons.length) % buttons.length];
-  target.focus({preventScroll:true});
-  target.click();
+  target.focus({preventScroll:select});
+  if (select) target.click();
 }
 
 export function escape(text: string) {

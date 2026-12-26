@@ -1,0 +1,64 @@
+import { placementGrid } from './choices';
+import { icon } from './icons';
+import { assign, isDone, localDay, type Q } from './model';
+import { escape as esc, navigateChoices, tr } from './shared';
+import type { Board } from './view';
+
+export function createPicker(onPick: (id: string, q: Q | undefined) => void) {
+  const dialog = document.querySelector<HTMLDialogElement>('#assign')!;
+  let current: { id: string; html: string; back: () => void } | undefined;
+  const trigger = (id: string) => document.querySelector<HTMLButtonElement>(`.row[data-id="${CSS.escape(id)}"] .move`);
+
+  function close(fromHost = false) {
+    if (!current) return;
+    const { id, back } = current;
+    current = undefined;
+    if (!fromHost) back();
+    dialog.close();
+    dialog.replaceChildren();
+    trigger(id)?.focus({preventScroll:true});
+  }
+
+  // A refresh replaces the board, not the open sheet. Drop hidden or completed tasks.
+  function sync(board?: Board, id = current?.id) {
+    if (!id) return;
+    const task = board?.data.tasks.find(t => t.id === id);
+    if (!board || !task || isDone(task) || !trigger(id)) return close();
+    const { days, undatedInbox } = board.rules;
+    const auto = assign(task, localDay(), days, undatedInbox);
+    const pinned = board.pinned.get(id);
+    const label = (pinned ?? auto) === 4 ? tr('分配象限', 'Assign quadrant') : tr('调整象限', 'Change quadrant');
+    const html = `<section>
+      <header><div><span id="assign-label">${label}</span><strong id="assign-task" dir="auto">${esc(task.title)}</strong></div>
+        <button class="close" aria-label="${tr('取消', 'Cancel')}">${icon('close')}</button></header>
+      ${placementGrid(pinned ?? -1, auto)}
+    </section>`;
+    if (current?.html === html) return;
+    const focus = dialog.querySelector<HTMLButtonElement>('button:focus')?.dataset.q;
+    dialog.innerHTML = html;
+    if (!current) {
+      current = { id, html, back: nt.ui.onBack(() => close(true)) };
+      dialog.showModal();
+    } else {
+      current.html = html;
+      dialog.querySelector<HTMLButtonElement>(focus ? `button[data-q="${focus}"]` : '.close')?.focus({preventScroll:true});
+    }
+  }
+
+  dialog.addEventListener('click', e => {
+    if (!current || !(e.target instanceof Element)) return;
+    if (e.target === dialog || e.target.closest('.close')) return close();
+    const card = e.target.closest<HTMLButtonElement>('.quadrant-card');
+    if (!card) return;
+    const { id } = current;
+    const q = Number(card.dataset.q);
+    close();
+    if (card.getAttribute('aria-current') !== 'true') onPick(id, q === -1 ? undefined : q as Q);
+  });
+  dialog.addEventListener('cancel', e => { e.preventDefault(); close(); });
+  dialog.addEventListener('keydown', e => {
+    if (e.key === 'Escape') { e.preventDefault(); close(); }
+    else if (e.target instanceof HTMLButtonElement && e.target.matches('.quadrant-card')) navigateChoices(e,e.target,2,false);
+  });
+  return { sync, close };
+}

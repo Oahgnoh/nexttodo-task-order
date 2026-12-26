@@ -1,6 +1,7 @@
 import { assign, group, isCollapsed, isDone, localDay, type Item, type Q } from './model';
 import { localize, navigateChoices, problem, quadrantNames, tr } from './shared';
 import { keyFor, markDone, paths, readBoard, setPin } from './store';
+import { createPicker } from './picker';
 import { addLabel, allFolders, clearDueCache, doneLabel, paint, resetLabel,
   rootName, rulesLabel, sortNames, type Board, type View } from './view';
 import './page.css';
@@ -21,6 +22,10 @@ let back: (() => void) | undefined;
 type Reveal = { id: string };
 let undo: (() => Promise<Reveal | void>) | undefined;
 let messageTimer: number;
+const picker = createPicker((id, q) => {
+  const task = board?.data.tasks.find(t => t.id === id);
+  if (task) void run(() => move(task, q));
+});
 
 // Renders replace the board. Keep the same control focused, never the next task's checkbox.
 function focusTarget() {
@@ -46,6 +51,7 @@ function draw() {
   const target = focusTarget();
   localize();
   paint(root, board, view);
+  picker.sync(board);
   if (target) {
     const next = root.querySelector<HTMLElement>(target) ?? root.querySelector<HTMLElement>('.tile[aria-pressed=true]')
       ?? root.querySelector<HTMLElement>('.ranges [aria-pressed=true]');
@@ -69,6 +75,7 @@ async function drain() {
         // A newer data event gets another chance instead of being hidden by an older failure.
         if (dirty) continue;
         board = undefined;
+        picker.close();
         dragging = undefined;
         clearHighlight();
         dismiss();
@@ -97,7 +104,7 @@ feedback.addEventListener('pointerenter', () => clearTimeout(messageTimer));
 feedback.addEventListener('pointerleave', expireMessage);
 feedback.addEventListener('focusin', () => clearTimeout(messageTimer));
 feedback.addEventListener('focusout', () => queueMicrotask(expireMessage));
-function message(text: string, revert: () => Promise<Reveal | void>, actionLabel = tr('撤销', 'Undo')) {
+function message(text: string, revert: () => Promise<Reveal | void>, actionLabel = tr('撤销', 'Undo'), showId?: string) {
   dismiss();
   undo = revert;
   const copy = document.createElement('span');
@@ -105,6 +112,12 @@ function message(text: string, revert: () => Promise<Reveal | void>, actionLabel
   const action = document.createElement('button');
   action.textContent = actionLabel;
   feedback.replaceChildren(copy, action);
+  if (showId) {
+    const show = document.createElement('button');
+    show.textContent = tr('查看','View');
+    show.dataset.show = showId;
+    feedback.append(show);
+  }
   feedback.hidden = false;
   expireMessage();
 }
@@ -117,7 +130,13 @@ async function run(fn: () => Promise<void>) {
   finally { clearTimeout(pending); root.setAttribute('aria-busy','false'); busy = false; }
 }
 feedback.addEventListener('click', e => {
-  if (!(e.target as Element).closest('button') || !undo || busy) return;
+  const button = (e.target as Element).closest('button');
+  if (!button || !undo || busy) return;
+  if (button.dataset.show) {
+    if (!revealItem(button.dataset.show)) void nt.ui.toast(tr('当前视图中没有此事项。','This task is not in the current view.'));
+    button.remove();
+    return;
+  }
   const action = undo;
   dismiss();
   void run(async () => {
@@ -177,19 +196,30 @@ async function move(t: Item, q: Q | undefined) {
   if (!board || isDone(t)) return;
   const old = board.pinned.get(t.id);
   if (old === q) return;
+  const index = view.narrow && view.inbox ? [...root.querySelectorAll('.tray .row:not(.done)')]
+    .findIndex(row => row.getAttribute('data-id') === t.id) : -1;
   await setPin(nt.storage, t.id, q);
   await refresh();
   const current = placement(t.id);
   if (!current) return;
   if (board.pinned.get(t.id) !== q) return nt.ui.toast(tr('分类已变更，请核对当前位置。','Placement changed. Check the current quadrant.'));
-  const visible = revealItem(t.id);
+  // Let people work through their inbox without having to reopen it after every tap.
+  const remaining = root.querySelectorAll<HTMLButtonElement>('.tray .move');
+  const stay = index >= 0 && view.narrow && current.q !== 4 && remaining.length > 0;
+  const visible = stay || revealItem(t.id);
   const name = quadrantNames()[current.q];
   const text = q === undefined ? tr(`已恢复自动分类 · ${name}`, `Automatic · ${name}`) : tr(`已移至「${name}」`, `Moved to ${name}`);
-  message(visible ? text : `${text} · ${tr('当前筛选下不可见', 'hidden by the current filter')}`, async () => {
+  const description = stay ? `${text} · ${t.title}` : visible ? text : `${text} · ${tr('当前筛选下不可见', 'hidden by the current filter')}`;
+  message(description, async () => {
     if (await nt.storage.get(keyFor(t.id)) !== q) return nt.ui.toast(tr('分类已更改，未撤销。', 'Placement changed. Nothing undone.'));
     await setPin(nt.storage, t.id, old);
     return { id: t.id };
-  });
+  }, undefined, stay ? t.id : undefined);
+  if (stay) {
+    const next = remaining[Math.min(index, remaining.length - 1)];
+    next.focus({preventScroll:true});
+    next.scrollIntoView({block:'nearest'});
+  }
 }
 async function complete(t: Item) {
   const day = localDay();
@@ -304,15 +334,7 @@ async function click(b: HTMLElement) {
   if (t) {
     if (act === 'open') return nt.ui.open(t.id);
     if (act === 'complete') return complete(t);
-    if (act === 'move') {
-      const names = quadrantNames();
-      const {days, undatedInbox} = board.rules;
-      const auto = names[assign(t, localDay(), days, undatedInbox)];
-      const opts = [...names.map((name, n) => choice(String(n), name)), choice('auto', tr(`恢复自动分类 · ${auto}`, `Automatic · ${auto}`))];
-      const chosen = await nt.ui.choose(opts, { at: b, value: String(board.pinned.get(t.id) ?? 'auto') });
-      if (chosen !== null) await move(t, chosen === 'auto' ? undefined : Number(chosen) as Q);
-      return;
-    }
+    if (act === 'move') return picker.sync(board,t.id);
   }
   switch (act) {
     case 'range': view.filter.range = range as View['filter']['range']; break;
