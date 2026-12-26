@@ -72,10 +72,9 @@ function mock() {
       toast:async text=>{log.toast.push(text)},confirm:async text=>{log.confirms.push(text);return !window.decline},sound:async()=>{},
       onBack:handler=>{const back=window.back=()=>{window.back=null;handler()};return ()=>{if(window.back===back)window.back=null}},
       dialog:async(id,o)=>{log.dialogs.push([id,o]);
-        if(id==='filters' && window.applyOptions){const apply=window.applyOptions;window.applyOptions=null;return apply(o.args)}
         const result=window.dialogResult??null;window.dialogResult=null;return result},pickDate:async()=>date(1),pickTime:async()=>'19:15',pickFolder:async()=>'f2'},
   };
-  if(location.pathname.endsWith('/filters.html')) nt.context.args={range:'all',folder:'',sort:'due',starOnly:false,done:false,compact:false,grid:location.hash!=='#desktop',narrow:location.hash!=='#desktop',dialogId:'dialog-1'};
+  if(location.pathname.endsWith('/inbox.html')) nt.context.args={range:'all',folder:'',sort:'due',starOnly:false,done:true,compact:false,grid:true,target:'t13'};
   if(location.pathname.endsWith('/assign.html')) nt.context.args={id:'t13'};
   document.addEventListener('DOMContentLoaded',()=>{
     const el=document.createElement('style');el.textContent=`
@@ -151,136 +150,31 @@ async function clickNative(selector, part){
 async function selectRange(value){
   await clickNative('.ranges',`[data-value="${value}"]`);
 }
-const option=key=>`#filters [data-option="${key}"]`;
 async function toggleOption(key){
-  await evaluate(`window.applyOptions=o=>({...o,${key}:!o.${key}})`);await click('.tune');
+  await evaluate(`{const prefs=local.get('board-filters')??{range:'all',folder:'',sort:'due',starOnly:false,done:false,compact:false,grid:true};
+    prefs.${key}=!prefs.${key};local.set('board-filters',prefs);fire('context')}`);await settle();
 }
-async function checkFilters(){
-  await size(375,680);await load('index','.panel');await click('.tune');
-  assert.deepEqual(await evaluate('log.dialogs.at(-1)'),['filters',{title:'筛选和设置',args:{range:'all',folder:'',sort:'due',starOnly:false,done:false,compact:false,grid:true,narrow:true,dialogId:'dialog-1'}}]);
-  assert.ok(await evaluate(`!document.querySelector('#filters') && !!document.querySelector('#app.tiled')`));
-  await load('filters','#filters nt-switch');
-  assert.ok(await evaluate(`!document.querySelector('[data-option=close]') && document.querySelectorAll('#filters nt-button').length===1`));
-  const links=`[...document.querySelectorAll('#filters nt-row[clickable][chevron]')].map(el=>el.dataset.option)`;
-  const values=`[...document.querySelectorAll('#filters bdi')].map(el=>el.textContent)`;
-  assert.deepEqual(await evaluate(links),['folder','sort']);
-  assert.deepEqual(await evaluate(values),['全部文件夹','按截止时间']);
-  assert.ok(await evaluate(`document.querySelectorAll('#filters nt-switch').length===4 && !!document.querySelector('#filters [data-option=reset][disabled]')`));
-  assert.ok(await evaluate(`document.querySelector('[data-option=grid] nt-switch[checked]').getAttribute('aria-label')==='展开四象限'`));
-  await screenshot('phone-grid-filters');
-  await clickNative(`${option('grid')} nt-switch`,'button');
-  await evaluate(`log.choose.push('star')`);await keyboard(option('sort'),'Enter');
-  assert.deepEqual(await evaluate('log.pick'),['sort','due']);
-  await click(option('sort')); // cancel the second picker
-  assert.deepEqual(await evaluate('log.pick'),['sort','star']);
-  assert.deepEqual(await evaluate(values),['全部文件夹','标星优先']);
-  await clickNative(`${option('done')} nt-switch`,'button');await click(option('compact'));
-  assert.deepEqual(await evaluate(`[...document.querySelectorAll('#filters nt-switch[checked]')].map(b=>b.parentElement.dataset.option)`),['compact','done']);
-  const saved=await evaluate(`local.get('board-filters')`);
-  assert.ok(saved.grid===false && saved.done && saved.compact && saved.sort==='star' && saved.dialogId==='dialog-1');
-  await evaluate('window.closeFailures=1;window.back()');await settle();
-  assert.ok(await evaluate(`!document.querySelector('#filters').inert && log.toast.length===1`));
-  await evaluate('window.back()');await settle();
-  const applied=await evaluate('log.close.at(-1)');
-  assert.deepEqual(applied,{range:'all',folder:'',sort:'star',starOnly:false,done:true,compact:true,grid:false});
-  await load('index','.panel');await evaluate(`window.dialogResult=${JSON.stringify(applied)}`);await click('.tune');
-  assert.deepEqual(await evaluate('log.dialogs.map(([id])=>id)'),['filters']);
-  assert.ok(await evaluate(`!!document.querySelector('#app.compact .tiles')`));
-  // A backdrop dismissal returns null. Only the matching dialog's edits apply.
-  await load('index','.panel','?dismiss');
-  await evaluate(`window.applyOptions=()=>{local.set('board-filters',${JSON.stringify(saved)});return null}`);
-  await click('.tune');
-  await click('.progress');
-  assert.ok(await evaluate(`!!document.querySelector('#app.compact .tiles') && log.dialogs.at(-1)[1].args.filter.done`));
-  await selectRange('today');await click('.tune');
-  assert.equal(await evaluate(`document.querySelector('.ranges').getAttribute('value')`),'today');
-  await load('filters',option('folder'));
-  await evaluate(`fixture.tasks=[];fixture.folders[0].name='<b>Long folder</b>'.repeat(20);fire('data');log.choose.push(fixture.folders[0].id)`);
-  await click(option('folder'));assert.deepEqual(await evaluate('log.pick'),['folder','all']);
-  await evaluate(`log.choose.push('star')`);await click(option('sort'));
-  await size(320,290);await evaluate(`document.body.style.fontSize='20px';nt.context.language='en';nt.context.theme.dark=true;fire('context')`);await settle();
-  const short=await evaluate(`(() => {
-    const s=document.querySelector('#filters'),folder=s.querySelector('bdi');
-    return {native:!document.querySelector('dialog,header'),folder:!folder.children.length && folder.title===fixture.folders[0].name && folder.scrollWidth>folder.clientWidth,
-      scroll:s.scrollWidth<=s.clientWidth && s.clientHeight>innerHeight, sort:s.querySelector('[data-option=sort] bdi').textContent,
-      fits:[...s.querySelectorAll('nt-row')].every(row=>row.shadowRoot.querySelector('.row').scrollWidth<=row.clientWidth+1)};
-  })()`);
-  assert.deepEqual(short,{native:true,folder:true,scroll:true,sort:'Starred first',fits:true});
-  await screenshot('filters-short');
-  await evaluate('scrollTo(0,document.documentElement.scrollHeight)');await click(option('reset'));
-  assert.ok(await evaluate(`!log.close.length && local.get('board-filters').folder===''`));
-  await evaluate('window.back()');await settle();
-  assert.deepEqual(await evaluate('log.close.at(-1)'),{range:'all',folder:'',sort:'star',starOnly:false,done:false,compact:false,grid:true});
-  await size(390,640);await load('index','.panel');await load('filters','#filters nt-switch','#desktop');
-  assert.deepEqual(await evaluate(links),[]);
-  assert.equal(await evaluate(`document.querySelectorAll('#filters nt-card').length`),1);
-  assert.equal(await evaluate(`document.querySelector('[data-option=grid]')`),null);
-  await evaluate('window.noSpace=true');await click(option('starOnly'));
-  assert.ok(await evaluate(`!document.querySelector('[data-option=starOnly] nt-switch[checked]') && !local.size && log.toast.length===1`));
-  await evaluate(`window.noSpace=false;const write=nt.device.storage.set;
-    nt.device.storage.set=(k,v)=>new Promise(resolve=>{nt.device.storage.set=write;window.flush=()=>resolve(write(k,v))});
-    for(const key of ['starOnly','compact','done']) document.querySelector('[data-option='+key+']').click();window.back()`);
-  assert.equal(await evaluate('log.close.length'),0);
-  await evaluate('window.flush()');await settle();
+async function checkDisplaySettings(){
+  await size(320,640);await load('settings','#option-grid');
+  assert.ok(await evaluate(`document.querySelectorAll('#rules nt-switch').length===4 && !!document.querySelector('#option-grid[checked]') && !document.querySelector('[data-option=folder],[data-option=sort]')`));
+  await clickNative('#option-grid','button');await click('[data-option=compact]');
+  await evaluate(`window.noSpace=true`);await click('[data-option=starOnly]');
+  assert.ok(await evaluate(`!!document.querySelector('#retry-save') && !local.get('board-filters').starOnly`));
+  await evaluate(`window.noSpace=false`);await click('#retry-save');
+  await evaluate(`for(const k of ['done','compact','compact'])document.querySelector('[data-option='+k+']').click()`);await settle();
   const stored=await evaluate(`local.get('board-filters')`);
-  assert.ok(stored.starOnly && stored.compact && stored.done && await evaluate(`log.close.at(-1).done`));
-  const reload=async options=>{
-    const {identifier}=await call('Page.addScriptToEvaluateOnNewDocument',{source:`local.set('board-filters',${JSON.stringify(options)})`});
-    await load('index','.panel','?restore='+Number(options.starOnly));
-    await call('Page.removeScriptToEvaluateOnNewDocument',{identifier});
-  };
-  await reload({...stored,dialogId:'prior',folder:'f1',sort:'star',range:'today'});await click('.tune');
-  assert.deepEqual(await evaluate('log.dialogs.at(-1)[1].args'),{range:'all',folder:'',sort:'due',starOnly:true,done:true,compact:true,grid:false,narrow:true,dialogId:'dialog-1'});
-  await click('.clear-star');await reload(await evaluate(`local.get('board-filters')`));
-  await click('.progress');
-  assert.ok(await evaluate(`!document.querySelector('.clear-star') && !!document.querySelector('#app.compact .tiles') && log.dialogs.at(-1)[1].args.filter.done`));
-  const {grid,...previousVersion}=stored;
-  await reload(previousVersion);
-  assert.ok(await evaluate(`!!document.querySelector('#app.tiled.compact .clear-star')`));
-}
-async function checkTaskMenu(){
-  await size(390,760);await load('index','.panel','?menus');
-  const center=()=>evaluate(`(() => {const r=document.querySelector('[data-id=t0] .row-main').getBoundingClientRect();
-    return {x:Math.round(r.left+r.width/2),y:Math.round(r.top+r.height/2)}})()`);
-  const point=await center();
-  const touch=type=>call('Input.dispatchTouchEvent',{type,touchPoints:type==='touchStart'?[point]:[]});
-  await call('Emulation.setTouchEmulationEnabled',{enabled:true});
-  await touch('touchStart');await settle();
-  const pressed=await evaluate(`(() => {const row=document.querySelector('[data-id=t0]'),main=row.querySelector('.row-main');
-    return [getComputedStyle(row).backgroundColor,getComputedStyle(main).backgroundColor,getSelection().toString()]})()`);
-  assert.notEqual(pressed[0],'rgba(0, 0, 0, 0)');assert.deepEqual(pressed.slice(1),['rgba(0, 0, 0, 0)','']);
-  await touch('touchEnd');await settle();
-  assert.deepEqual(await evaluate('log.open'),['t0']);
-  await touch('touchStart');await wait(660);await touch('touchEnd');await settle();
-  assert.deepEqual(await evaluate('[log.menus,log.open,log.options.map(o=>o.label)]'),[['t0'],['t0'],['调整象限','取消标星','删除事项']]);
-  await call('Emulation.setTouchEmulationEnabled',{enabled:false});
-  await evaluate(`window.gesture=(type,x=10)=>document.querySelector('[data-id=t0] .text').dispatchEvent(
-    new PointerEvent(type,{pointerId:4,pointerType:'touch',isPrimary:true,bubbles:true,cancelable:true,clientX:x,detail:1}));
-    gesture('pointerdown');gesture('pointermove',34);`);
-  await wait(550);
-  assert.deepEqual(await evaluate('log.menus'),['t0']);
-  await evaluate(`gesture('pointerup');gesture('pointerdown');gesture('contextmenu');gesture('pointerup');gesture('click')`);
-  await wait(550);
-  assert.deepEqual(await evaluate('[log.menus,log.open]'),[['t0','t0'],['t0']]);
-  await size(1080,760);await evaluate(`nt.context.language='en';nt.context.theme.dark=true;fire('context')`);await settle();
-  async function rightClick(){
-    const pos=await center();
-    for(const type of ['mousePressed','mouseReleased'])await call('Input.dispatchMouseEvent',{type,...pos,button:'right',clickCount:1});
-    await settle();
-  }
-  await evaluate(`nt.context.swipe={left:'delete',right:'more'}`);await rightClick();
-  assert.deepEqual(await evaluate('log.swipes'),[['t0','right','t0']]);
-  await evaluate(`nt.context.swipe={left:'more',right:'done'};window.unsupported=true`);await rightClick();
-  assert.deepEqual(await evaluate('log.options.map(o=>o.label)'),['Unstar','Delete task']);
-  await evaluate(`nt.context.swipe={left:'delete',right:'done'};log.choose.push('star','star','delete','delete')`);
-  await rightClick();await rightClick();
-  assert.deepEqual(await evaluate('log.ops.flat()'),[false,true].map(starred=>({op:'task.update',id:'t0',starred})));
-  assert.equal(await evaluate('log.options[0].label'),'Star');
-  await evaluate(`window.decline=true;fixture.tasks[0].title='Long title '.repeat(60);fire('data')`);await settle();await rightClick();
-  assert.ok(await evaluate(`log.confirms[0].length<90 && log.ops.length===2 && !!document.querySelector('[data-id=t0]')`));
-  await evaluate('window.decline=false');await rightClick();
-  assert.deepEqual(await evaluate('log.ops.at(-1)'),[{op:'task.delete',id:'t0'}]);
-  assert.ok(await evaluate(`!document.querySelector('[data-id=t0]') && log.swipes.length===2 && log.open.length===1`));
+  assert.deepEqual(stored,{grid:false,compact:true,done:true,starOnly:true,range:'all',sort:'due',folder:''});
+  await screenshot('board-settings');
+  const {grid,...legacy}=stored;
+  const {identifier}=await call('Page.addScriptToEvaluateOnNewDocument',{source:`local.set('board-filters',${JSON.stringify({...legacy,folder:'f1',sort:'star',range:'today'})})`});
+  await load('index','#app.tiled.compact .clear-star');await call('Page.removeScriptToEvaluateOnNewDocument',{identifier});
+  assert.ok(await evaluate(`!document.querySelector('.clear-folder,.tune,[data-act=options]') && document.querySelector('.ranges').getAttribute('value')==='all'`));
+  await click('.clear-star');await selectRange('week');await evaluate(`log.choose.push('f1','new')`);
+  await click('.top [data-act=folder]');await click('.top [data-act=sort]');
+  await evaluate(`local.set('board-filters',${JSON.stringify(stored)});window.dispatchEvent(new Event('focus'))`);await settle();
+  assert.ok(await evaluate(`document.querySelector('.tiles') && document.querySelector('.clear-folder span').textContent==='设计项目' && document.querySelector('[data-act=sort]').title.includes('添加时间') && document.querySelector('.ranges').getAttribute('value')==='week'`));
+  await click('.tray-btn');assert.deepEqual(await evaluate('log.dialogs.at(-1)'),['inbox',{title:'待分配',args:{...stored,folder:'f1',sort:'new',range:'week',target:''}}]);
+  assert.ok(await evaluate(`!document.querySelector('.tray,.tray-scrim') && document.activeElement.matches('.tray-btn')`));
 }
 async function keyboard(selector,key) {
   await evaluate(`(() => {
@@ -309,12 +203,15 @@ async function checkHostTheme(selector,light,dark) {
 async function checkToolbar(){
   const row=await evaluate(`(() => {
     const groups=document.querySelector('.ranges'), range=groups.getBoundingClientRect();
-    const tune=document.querySelector('.tune').getBoundingClientRect();
+    const narrow=document.querySelector('#app').classList.contains('narrow');
+    const folder=document.querySelector('[data-act=folder]').getBoundingClientRect();
+    const sort=document.querySelector('[data-act=sort]').getBoundingClientRect();
+    const ref=narrow?document.querySelector('.tray-btn').getBoundingClientRect():range;
     const segments=[...groups.shadowRoot.querySelectorAll('button')];
     return {
-      aligned:Math.abs(range.y+range.height/2-tune.y-tune.height/2)<1,
-      fits:range.left>=0 && range.right<=tune.left && tune.right<=innerWidth,
-      target:tune.width>=44 && tune.height>=44,
+      aligned:[folder,sort].every(b=>Math.abs(ref.y+ref.height/2-b.y-b.height/2)<1),
+      fits:range.left>=0 && ref.right<=folder.left+1 && folder.right<=sort.left+1 && sort.right<=innerWidth && (!narrow||range.top>=sort.bottom),
+      target:[folder,sort].every(b=>b.width>=44&&b.height>=44),
       nativeHeight:segments.every(b=>b.offsetHeight===parseFloat(getComputedStyle(b).minHeight)),
       readable:segments.length===4 && segments.every(b=>b.scrollWidth<=b.clientWidth+1)
     };
@@ -343,20 +240,15 @@ async function checkLayout(width){
 const destination = q => `#assign button[data-q="${q}"]`;
 async function checkAssignment(){
   await size(390,714,2);await load('index','.panel');
-  await click('.tray-btn');
-  assert.equal(await evaluate(`document.querySelector('.tray header').innerText.trim()`),'添加事项');
-  await click('.tray header [data-act=add]');assert.equal(await evaluate('log.dialogs.at(-1)[1].args.q'),4);
+  await evaluate(`window.dialogResult={action:'add'}`);await click('.tray-btn');
+  assert.equal(await evaluate('log.dialogs.at(-1)[1].args.q'),4);
   await click('.panel .inline-add');assert.equal(await evaluate('log.dialogs.at(-1)[1].args.q'),0);
-  const first='.tray .row .move';
-  assert.equal(await evaluate(`document.querySelector('.assign-label').textContent`),'分配');
-  assert.ok(await evaluate(`(() => {const label=document.querySelector('.assign-label');return label.querySelectorAll('.matrix-icon i').length===4 &&
-    [label,label.closest('button')].every(el=>getComputedStyle(el).backgroundColor==='rgba(0, 0, 0, 0)')})()`));
-  const id=await evaluate(`document.querySelector('.tray .row').dataset.id`);
+  const first='.panel [data-id=t0] .move', id='t0';
   await click(first);
-  assert.deepEqual(await evaluate('log.dialogs.at(-1)'),['assign',{title:'分配象限',args:{id}}]);
+  assert.deepEqual(await evaluate('log.dialogs.at(-1)'),['assign',{title:'调整象限',args:{id}}]);
   assert.ok(await evaluate(`!document.querySelector('dialog,#assign') && !pickerDoc.querySelector('dialog,header,.close') && !window.back`));
   assert.equal(await evaluate(`pickerDoc.querySelector('#assign-task').textContent===fixture.tasks.find(t=>t.id==='${id}').title`),true);
-  assert.equal(await evaluate(`pickerDoc.querySelector('#assign [aria-current=true] small').textContent`),'待分配');
+  assert.equal(await evaluate(`pickerDoc.querySelector('#assign [aria-current=true] small').textContent`),'立即处理');
   assert.deepEqual(await evaluate(`Array.from(pickerDoc.querySelectorAll('#assign .quadrant-card'),b=>b.dataset.q)`),['0','1','2','3','-1','4']);
   assert.deepEqual(await evaluate(`Array.from(pickerDoc.querySelectorAll('#assign .quadrant-card'),b=>b.querySelector('.glyph use').getAttribute('href'))`),['#bolt','#plan','#chat','#pause','#auto','#inbox']);
   assert.deepEqual(await evaluate(`Array.from(pickerDoc.querySelectorAll('#assign .quadrant-card'),b=>b.querySelector('strong').textContent).slice(0,4)`),['立即处理','计划安排','尽快协调','暂时搁置']);
@@ -373,7 +265,7 @@ async function checkAssignment(){
   await keyboard(destination(0),'ArrowDown');
   assert.equal(await evaluate('pickerDoc.activeElement.dataset.q'),'2');
   await keyboard(destination(2),'Escape');
-  assert.ok(await evaluate(`!window.pickerDoc && document.activeElement.matches('.tray .move') && !window.back`));
+  assert.ok(await evaluate(`!window.pickerDoc && document.activeElement.matches('.panel .move') && !window.back`));
   await click(first);await evaluate('dismissPicker()');await settle();
   assert.ok(await evaluate(`!window.pickerDoc`));
   await click(first);await click('#host-assignment button');await click(first);await click('#host-assignment');
@@ -383,18 +275,14 @@ async function checkAssignment(){
   await click(first);await click(destination(-1));
   assert.equal(await evaluate('log.writes.length+log.ops.length'),0);
   await evaluate('window.noSpace=true');await click(first);await click(destination(0));
-  assert.ok(await evaluate(`log.toast.at(-1).includes('操作太频繁') && !log.writes.length && document.querySelectorAll('.tray .move').length===2`));
+  assert.ok(await evaluate(`log.toast.at(-1).includes('操作太频繁') && !log.writes.length && document.querySelectorAll('.panel .move').length===3`));
   await evaluate('window.noSpace=false');
   await click(first);await click(destination(1));
-  assert.ok(await evaluate(`document.querySelector('#feedback').textContent.includes(fixture.tasks.find(t=>t.id==='${id}').title)`));
+  assert.ok(await evaluate(`document.querySelector('#feedback').textContent.includes('计划安排')`));
   assert.equal(await evaluate(`memory.get('q:${id}')`),1);
-  assert.equal(await evaluate(`document.querySelectorAll('.tray .move').length`),1);
-  assert.equal(await evaluate(`document.activeElement.matches('.tray .move')`),true);
-  await click('#feedback [data-show]');
   assert.equal(await evaluate(`document.querySelector('.panel .targeted').dataset.id`),id);
   await click('#feedback button');
-  assert.equal(await evaluate(`document.querySelector('.tray .targeted').dataset.id`),id);
-  await click(first);await click(destination(2));
+  assert.equal(await evaluate(`document.querySelector('.panel[data-q="0"] .targeted').dataset.id`),id);
   await click(first);await click(destination(3));
   assert.ok(await evaluate(`!document.querySelector('.tray') && document.querySelector('.panel').dataset.q==='3' && !!document.querySelector('.panel .targeted')`));
   await click('.panel .targeted .move');
@@ -402,16 +290,16 @@ async function checkAssignment(){
   assert.equal(await evaluate(`pickerDoc.querySelector('#assign [aria-current=true] small').textContent`),'已固定');
   assert.equal(await evaluate(`pickerDoc.querySelector('#assign [aria-current=true]').dataset.q`),'3');
   await click('#assign button[data-q="-1"] small');
-  assert.equal(await evaluate(`document.querySelectorAll('.tray .move').length`),1);
+  assert.ok(await evaluate(`!memory.has('q:t0') && !!document.querySelector('[data-q="0"] [data-id=t0]')`));
   assert.equal(await evaluate('log.ops.length'),0);
-  await click(first);await click(destination(4));
-  assert.ok(await evaluate(`!!document.querySelector('.tray .assign-label .io')`));
+  await click(first);await click(destination(0));
+  assert.ok(await evaluate(`!!document.querySelector('[data-id=t0] .pinned')`));
   await evaluate(`nt.context.language='en';nt.context.theme.dark=true;fire('context')`);await settle();
   await click(first);
-  assert.equal(await evaluate(`log.dialogs.at(-1)[1].title`),'Assign quadrant');
+  assert.equal(await evaluate(`log.dialogs.at(-1)[1].title`),'Change quadrant');
   assert.equal(await evaluate(`pickerDoc.querySelector('[aria-current=true] small').textContent`),'Pinned');
   await screenshot('assign-dark');
-  await evaluate(`pickerDoc.body.style.fontSize='20px';fixture.tasks.find(t=>memory.get('q:'+t.id)===4).title='<b>long</b>'.repeat(30);fire('data')`);await settle();
+  await evaluate(`pickerDoc.body.style.fontSize='20px';fixture.tasks[0].title='<b>long</b>'.repeat(30);fire('data')`);await settle();
   assert.equal(await evaluate(`pickerDoc.querySelector('#assign-task').textContent`),'<b>long</b>'.repeat(30));
   assert.equal(await evaluate(`pickerDoc.querySelectorAll('#assign-task b').length`),0);
   for(const [w,h] of [[320,550],[600,290],[950,700]]){
@@ -420,7 +308,7 @@ async function checkAssignment(){
       return d.scrollWidth<=d.clientWidth && f.clientHeight>=d.offsetHeight && document.querySelector('#host-assignment section').getBoundingClientRect().bottom<=innerHeight+1 && [...d.querySelectorAll('button')].every(b=>b.clientHeight>=44 && b.scrollWidth<=b.clientWidth+1) })()`));
   }
   const n=await evaluate('log.writes.length');
-  await evaluate(`fixture.tasks.find(t=>memory.get('q:'+t.id)===4).status='done';fire('data')`);await settle();
+  await evaluate(`fixture.tasks[0].status='done';fire('data')`);await settle();
   assert.ok(await evaluate(`!window.pickerDoc && !window.back`));
   assert.equal(await evaluate('log.writes.length'),n);
 }
@@ -431,7 +319,7 @@ async function checkDailyList() {
   assert.ok(await evaluate(`!document.querySelector('#finished') && !window.back && !log.open.length && document.querySelector('.tile[aria-pressed=true]').dataset.q==='0'`));
   await evaluate(`window.dialogResult={id:'t11'}`);await click('.progress');
   assert.deepEqual(await evaluate('log.open'),['t11']);
-  await click('.tray-btn');await click('.tray .complete');
+  await size(1150,680);await click('.tray-btn');await click('.tray .complete');
   assert.equal(await evaluate(`document.querySelector('.progress strong').textContent`),'4');
   await toggleOption('done');
   assert.match(await evaluate(`document.querySelector('.tray .done-heading').textContent`),/今日完成 · 1/);
@@ -444,10 +332,11 @@ async function checkDailyList() {
     await size(width,680);
     await evaluate(`nt.context.language=${JSON.stringify(language)};nt.context.theme.dark=${dark};fire('context')`);
     await settle();
+    if (width>760) await click('.tray-btn');
     await checkToolbar();
     assert.ok(await evaluate(`(() => {
       const root=document.querySelector('#app'),empty=root.querySelector('.panel .empty');
-      return root.querySelector('.controls').nextElementSibling.matches('.tray') && !root.querySelector('.chips,.scope,.filtered,[data-act=reset],.row')
+      return root.querySelector('.controls').nextElementSibling.matches(innerWidth>760?'.tray':'.tiles') && !root.querySelector('.chips,.scope,.filtered,[data-act=reset],.row')
         && root.querySelector('.ranges').getAttribute('value')==='today'
         && [...root.querySelectorAll('.panel,.tray')].every(panel=>panel.querySelectorAll('[data-act=add]').length===1)
         && empty.textContent.includes(${JSON.stringify(language==='en'?'Add task':'添加事项')})
@@ -455,8 +344,8 @@ async function checkDailyList() {
     })()`));
   }
   await screenshot('empty-filter');
-  await evaluate(`window.applyOptions=o=>({...o,range:'all',folder:'',starOnly:false})`);await click('.tune');
-  assert.ok(await evaluate(`!log.dialogs.at(-1)[1].args.narrow && document.querySelector('.ranges').getAttribute('value')==='all'`));
+  await selectRange('all');
+  assert.ok(await evaluate(`document.querySelector('.ranges').getAttribute('value')==='all'`));
   assert.equal(await evaluate(`document.querySelector('.progress strong').textContent`),'1');
   assert.ok(await evaluate(`document.querySelector('.tray .done') && !document.querySelector('.filtered')`));
   await toggleOption('done');await selectRange('none');
@@ -640,7 +529,8 @@ async function verify(){
   assert.deepEqual(plugin.name,{zh:'事序（四象限）',en:'Task Order (Quadrants)'});
   assert.equal(page.icon,plugin.icon);
   assert.deepEqual(plugin.dialogs.find(d=>d.id==='finished'),{id:'finished',file:'finished.html'});
-  assert.deepEqual(plugin.dialogs.find(d=>d.id==='filters'),{id:'filters',file:'filters.html'});
+  assert.deepEqual(plugin.dialogs.find(d=>d.id==='inbox'),{id:'inbox',file:'inbox.html'});
+  assert.ok(!plugin.dialogs.some(d=>d.id==='filters') && !plugin.permissions.includes('undo'));
   assert.deepEqual(plugin.dialogs.find(d=>d.id==='assign'),{id:'assign',file:'assign.html'});
   assert.equal(plugin.settings,'settings.html');
   assert.ok(!plugin.dialogs.some(d=>d.id==='rules'||d.file===plugin.settings));
@@ -665,8 +555,7 @@ async function verify(){
   };
   await checkPhoneGrid({size,load,click,evaluate,settle,screenshot,toggleOption,selectRange,call});
   if(process.env.NT_TEST_PHONE_GRID_ONLY==='1') { assert.deepEqual(errors,[]);return; }
-  await checkFilters();
-  await checkTaskMenu();
+  await checkDisplaySettings();
   // Exercise the original single-list layout and desktop transitions with the switch off.
   await call('Page.addScriptToEvaluateOnNewDocument',{source:`if(location.pathname.endsWith('/index.html')) local.set('board-filters',{range:'all',folder:'',sort:'due',starOnly:false,done:false,compact:false,grid:false})`});
   await checkAddLayout({addHtml:readFileSync(process.env.NT_TEST_ADD_SOURCE??path.join(root,'dist/plugin/add.html'),'utf8'),size,loadHost,evaluate,settle});
@@ -698,7 +587,7 @@ async function verify(){
     assert.equal(await evaluate('document.querySelectorAll(".panel").length'),w>760?4:1);
     assert.equal(await evaluate('document.querySelectorAll(".tile").length'),w>760?0:4);
     assert.deepEqual(await evaluate(`[...document.querySelectorAll('.glyph > svg > use')].map(el=>el.getAttribute('href'))`),['#bolt','#plan','#chat','#pause']);
-    assert.deepEqual(await evaluate('[...document.querySelector(".top").children].map(el=>el.dataset.act)'),['finished','inbox']);
+    assert.deepEqual(await evaluate('[...document.querySelector(".top").children].map(el=>el.dataset.act||el.className)'),w>760?['finished','inbox']:['finished','inbox','tools']);
     assert.ok(await evaluate(`!document.querySelector('.controls [data-act=add]') && [...document.querySelectorAll('.panel')].every(p=>p.querySelectorAll('[data-act=add]').length===1)`));
     assert.equal(await evaluate('document.querySelector(".top").textContent.includes("事序")'),false);
     assert.equal(await evaluate('document.querySelectorAll(".progress").length'),1);
@@ -711,7 +600,7 @@ async function verify(){
   await keyboard('.tile[aria-pressed=true]','ArrowDown');
   assert.equal(await evaluate('document.activeElement.dataset.q'),'2');
   await keyboard('.tile[aria-pressed=true]','Home');
-  await evaluate(`window.applyOptions=o=>({...o,folder:'f1',starOnly:true})`);await click('.tune');
+  await evaluate(`log.choose.push('f1')`);await click('[data-act=folder]');await toggleOption('starOnly');
   assert.equal(await evaluate('document.querySelectorAll(".chip").length'),2);
   await click('.clear-star');
   assert.deepEqual(await evaluate(`[...document.querySelectorAll('.row')].map(el=>el.dataset.id)`),['t0']);

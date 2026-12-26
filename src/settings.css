@@ -1,6 +1,10 @@
 @import './dialog-options.css';
 
 #rules {color:var(--nt-text); padding-block:var(--nt-space,8px)}
+#rules nt-card {display:block; margin-block:0}
+#rules nt-card + nt-card {margin-top:var(--dialog-gap)}
+#rules nt-row[data-option] {cursor:pointer; touch-action:manipulation; -webkit-tap-highlight-color:transparent; overflow-wrap:anywhere}
+#rules nt-switch {flex:none}
 #undated-placement {inline-size:min(180px, 55vw)}
 #rules .placement {display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px 12px}
 #rules .placement #undated-placement {inline-size:min(180px,100%)}

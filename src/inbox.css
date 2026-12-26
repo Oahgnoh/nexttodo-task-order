@@ -1,0 +1,11 @@
+@import './picker.css';
+
+/* NextTodo provides the title, dismissal gestures, surface and outer scroll. */
+#app.narrow.inbox-dialog {padding:var(--dialog-top) var(--dialog-gutter) var(--dialog-bottom)}
+#app.inbox-dialog .tray {margin:0; padding-inline:4px}
+#app.inbox-dialog .tray header {padding-inline:4px 12px}
+#app.inbox-dialog .tray header .badge {margin-left:auto}
+.inbox-empty {padding:20px 8px; color:var(--muted); text-align:center; font-size:.9em}
+#app.inbox-dialog[hidden] + #feedback {display:none}
+#app.inbox-dialog + #feedback:not([hidden]) {position:sticky; bottom:var(--dialog-bottom); left:auto; transform:none; margin:0 auto var(--dialog-bottom)}
+#assign [data-cancel] {margin-top:var(--dialog-gap)}

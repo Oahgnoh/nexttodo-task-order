@@ -51,7 +51,7 @@ export async function checkPhoneGrid({size,load,click,evaluate,settle,screenshot
     return info;
   };
   assert.deepEqual((await inspect()).rows,[6,6,6,6]);
-  assert.ok(await evaluate(`!!document.querySelector('.top .tune')&&!document.querySelector('.tiles,.board .more,.board .move')&&document.querySelectorAll('.panel header [data-act=add]').length===4`));
+  assert.ok(await evaluate(`!!document.querySelector('.top [data-act=folder] + [data-act=sort]')&&!document.querySelector('.tune,.tiles,.board .more,.board .move')&&document.querySelectorAll('.panel header [data-act=add]').length===4`));
   await screenshot('phone-grid');
   const scrolls=`[...document.querySelectorAll('.board .stack')].map(s=>s.scrollTop)`;
   await evaluate(`document.querySelector('.board .stack').scrollTop=100`);await settle();
@@ -62,10 +62,8 @@ export async function checkPhoneGrid({size,load,click,evaluate,settle,screenshot
   assert.ok(await evaluate(`!!document.querySelector('.single .all-quadrants')`));
   await evaluate(`window.back()`);await settle();assert.deepEqual(await evaluate(scrolls),before);
   await click('.tray-btn');
-  assert.ok(await evaluate(`!!window.back && !!document.querySelector('.tray[aria-modal=true] .move') && document.querySelector('.board').inert`));
-  await evaluate('window.back()');await settle();assert.deepEqual(await evaluate(scrolls),before);
-  await click('.tray-btn');await click('.tray-scrim');
-  assert.ok(await evaluate(`!window.back && !document.querySelector('.board').inert`));
+  assert.ok(await evaluate(`log.dialogs.at(-1)[0]==='inbox' && !document.querySelector('.tray,.tray-scrim') && !document.querySelector('.board').inert`));
+  assert.deepEqual(await evaluate(scrolls),before);
   await click('.panel[data-q="2"] header [data-act=add]');assert.equal(await evaluate('log.dialogs.at(-1)[1].args.q'),2);
   await click('[data-id="cell2-0"] .complete');assert.deepEqual(await evaluate(scrolls),before);
   await click('#feedback button');assert.ok(await evaluate(`!!document.querySelector('[data-id="cell2-0"].targeted')`));
@@ -80,11 +78,7 @@ export async function checkPhoneGrid({size,load,click,evaluate,settle,screenshot
       const info=await inspect();assert.ok(info.rows.every(n=>n>=4),JSON.stringify(info));
       if(w===390){
         await click('.tray-btn');
-        const alpha=await evaluate(`(() => {const ctx=document.createElement('canvas').getContext('2d');
-          ctx.fillStyle=getComputedStyle(document.querySelector('.tray-scrim')).backgroundColor;
-          ctx.fillRect(0,0,1,1);return ctx.getImageData(0,0,1,1).data[3]/255})()`);
-        assert.ok(Math.abs(alpha-(mode?.65:.35))<.01);
-        await click('.tray-scrim');
+        assert.equal(await evaluate(`log.dialogs.at(-1)[1].title`),mode?'Inbox':'待分配');
       }
     }
   }
@@ -96,74 +90,76 @@ export async function checkPhoneGrid({size,load,click,evaluate,settle,screenshot
   await click('.panel[data-q="3"] .panel-title');await toggleOption('grid');
   assert.ok(await evaluate(`!window.back && !!document.querySelector('.tile[data-q="3"][aria-pressed=true]')`));
   await toggleOption('grid');await inspect();
-  await size(1024,768);assert.ok(await evaluate(`!!document.querySelector('.wide .toolbar .tune') && !document.querySelector('.phone-grid')`));
+  await size(1024,768);assert.ok(await evaluate(`!!document.querySelector('.wide .toolbar [data-act=folder]') && !document.querySelector('.phone-grid,.tune')`));
   await size(390,740);await inspect();
   console.log('PASS: phone grid, 24 visible rows at 390x844, independent scroll, zoom, inbox, filters and layout changes');
   await checkPhoneActions({size,load,click,evaluate,settle,screenshot,toggleOption,call});
 }
 
 async function checkPhoneActions({size,load,click,evaluate,settle,screenshot,toggleOption,call}) {
-  await load('index','#app.tiled .panel','?phone-actions');
-  async function menu(action,id='t0') {
-    await evaluate(`log.choose.push(${JSON.stringify(action)});document.querySelector('[data-id="${id}"] .row-main')
-      .dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}))`);
-    await settle();
+  const point = selector => evaluate(`(() => {const el=document.querySelector(${JSON.stringify(selector)});if(!el)throw Error('Missing '+${JSON.stringify(selector)});const r=el.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()`);
+  const touch = (type,at) => call('Input.dispatchTouchEvent',{type,touchPoints:at?[at]:[]});
+  const hold = async selector => {
+    const pos=await point(selector);
+    const hit=await evaluate(`document.elementFromPoint(${pos.x},${pos.y})?.closest('.row')?.dataset.id`);
+    assert.equal(hit,await evaluate(`document.querySelector(${JSON.stringify(selector)}).closest('.row').dataset.id`),JSON.stringify({selector,pos,hit}));
+    await touch('touchStart',pos);
+    await evaluate('new Promise(r=>setTimeout(r,550))');
+    assert.ok(await evaluate(`!!document.querySelector('.dragging') && !!document.querySelector('.touch-drag-label')`),selector);
+  };
+  async function over(selector) {
+    await touch('touchMove',await point(selector));await settle();
+    assert.ok(await evaluate(`(() => {const el=document.querySelector(${JSON.stringify(selector)}),style=getComputedStyle(el);return el.matches('.drop-target') && style.boxShadow.includes('inset') && style.boxShadow.includes('2px') && style.getPropertyValue('--tone').trim()!==''})()`),selector);
   }
-  const undo='#feedback button';
-  await menu('move');
-  assert.equal(await evaluate(`pickerDoc.querySelector('#assign-task').textContent`),'提交首页改版设计稿');
-  await evaluate('dismissPicker()');await settle();
-  assert.ok(await evaluate(`document.activeElement.matches('[data-id=t0] .row-main')&&!log.writes.length`));
-  await menu('move');await click('.quadrant-card[data-q="3"]');
-  assert.ok(await evaluate(`!!document.querySelector('#app.tiled .panel[data-q="3"] [data-id=t0].targeted') && memory.get('q:t0')===3 && !log.ops.length`));
-  await click(undo);
-  assert.ok(await evaluate(`!memory.has('q:t0') && !!document.querySelector('[data-q="0"] [data-id=t0].targeted')`));
-  await menu('star');
-  assert.ok(await evaluate(`!!document.querySelector('[data-q="2"] [data-id=t0].targeted') && document.querySelector('#feedback').innerText.includes('已取消标星 · 尽快协调')`));
-  await click(undo);
-  assert.ok(await evaluate(`!!document.querySelector('[data-q="0"] [data-id=t0] .star')`));
-  await menu('star','t2');
-  assert.ok(await evaluate(`!!document.querySelector('[data-q="0"] [data-id=t2] .star') && memory.get('q:t2')===0`));
-  await evaluate(`fixture.tasks[2].updated_at++;`);await click(undo);
-  assert.deepEqual(await evaluate(`[fixture.tasks[2].starred,log.toast]`),[true,['事项已更改，未撤销。']]);
-  await toggleOption('starOnly');await menu('star');
-  assert.ok(await evaluate(`!document.querySelector('[data-id=t0]') && document.querySelector('#feedback').innerText.includes('当前筛选下不可见')`));
-  await click(undo);await toggleOption('starOnly');await toggleOption('done');
-  await menu(null,'t10');assert.deepEqual(await evaluate('log.options.map(x=>x.value)'),['star','delete']);
-  await evaluate(`nt.context.swipe={left:'delete',right:'more'};nt.context.language='en';nt.context.theme={dark:true,base:'glass'};fire('context')`);await settle();
-  await menu('more');
-  assert.deepEqual(await evaluate('log.options.map(x=>x.label)'),['Change quadrant','Unstar','More actions','Delete task']);
-  assert.deepEqual(await evaluate('log.swipes'),[['t0','right','t0']]);
-  await evaluate(`window.decline=true`);await menu('delete');
-  assert.ok(await evaluate(`log.confirms.length===1 && !!document.querySelector('[data-id=t0]')`));
-  await evaluate(`window.decline=false;nt.context.plugin='task-order';nt.context.user='owner';
-    window.original=structuredClone(fixture.tasks[0]);nt.history=async ({batch})=>fixture.tasks.some(t=>t.id==='t0')?[]:
-    [{plugin:'task-order',user:'owner',id:'deletion',batch:7,undoes:null,undone:false,head:{task:'t0'},items:batch?[{change:'deleted'}]:undefined}];
-    nt.undo=async batch=>{log.batch=batch;fixture.tasks.unshift(original);return 8}`);
-  await menu('delete');assert.ok(await evaluate(`!document.querySelector('[data-id=t0]') && document.querySelector('#feedback').innerText.includes('Deleted')`));
-  await click(undo);assert.ok(await evaluate(`log.batch===7 && !!document.querySelector('[data-id=t0].targeted')`));
-  await evaluate(`nt.history=async()=>{throw {code:'forbidden'}}`);await menu('delete');
-  assert.ok(await evaluate(`!document.querySelector('[data-id=t0]') && document.querySelector('#feedback').hidden && log.toast.at(-1).includes('change log')`));
-
+  const release=async(type='touchEnd')=>{await touch(type);await settle();assert.ok(await evaluate(`!document.querySelector('.touch-drag-label,.dragging,.drop-target,.touch-drag-tiles')`))};
+  const row='[data-id=t0] .row-main';
+  await size(390,740);await load('index','.tiled .panel','?drag');
   await call('Emulation.setTouchEmulationEnabled',{enabled:true});
-  async function pull(dx,dy,cancel=false) {
-    const {x,y}=await evaluate(`(() => {const r=document.querySelector('.tray header').getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+12}})()`);
-    const touch=(type,touchPoints)=>call('Input.dispatchTouchEvent',{type,touchPoints});
-    await touch('touchStart',[{x,y}]);await touch('touchMove',[{x:x+dx,y:y+dy}]);await settle();
-    const moved=await evaluate(`document.querySelector('.tray').classList.contains('pulling')`);
-    await touch(cancel?'touchCancel':'touchEnd',[]);await settle();
-    return moved;
-  }
-  await size(320,568);await evaluate(`fixture.tasks.find(t=>t.id==='t13').title='Long title '.repeat(60);fire('data')`);await settle();
-  await click('.tray-btn');await screenshot('grid-inbox-glass');
-  assert.ok(await evaluate(`document.documentElement.hasAttribute('data-glass') && [...document.querySelectorAll('.tray,.tray header,.tray .stack')].every(el=>el.scrollWidth<=el.clientWidth+1)`));
-  assert.ok(await pull(0,30));assert.ok(!await pull(85,65));assert.ok(await pull(0,76,true));
-  assert.ok(await evaluate(`!!window.back && !document.querySelector('.tray').style.getPropertyValue('--pull')`));
-  assert.ok(await pull(0,80));
-  assert.ok(await evaluate(`!window.back && !document.querySelector('.tray') && !document.querySelector('.board').inert && document.activeElement.matches('.tray-btn')`));
-  await size(430,932);await evaluate(`fixture.tasks=[];nt.context.language='zh';nt.context.theme={dark:false};fire('context')`);await settle();
-  await click('.tray-btn');assert.ok(await evaluate(`!!document.querySelector('.tray .empty')`));
-  await pull(0,65);assert.ok(await evaluate(`!document.querySelector('.tray')`));
+  await touch('touchStart',await point(row));await touch('touchEnd');await settle();
+  assert.deepEqual(await evaluate('log.open'),['t0']);
+  await hold(row);await over('.panel[data-q="3"]');await screenshot('drag-grid');await release();
+  assert.ok(await evaluate(`memory.get('q:t0')===3 && !!document.querySelector('.tiled [data-q="3"] .targeted') && !log.ops.length`));
+  await click('#feedback button');
+  await hold(row);await over('.panel[data-q="1"]');await release('touchCancel');
+  await hold(row);await release();
+  assert.ok(await evaluate(`!memory.has('q:t0') && !log.menus.length && !log.swipes.length && log.open.length===1 && log.writes.length===2`));
+  await click('.panel[data-q="0"] .panel-title');await hold(row);await over('.touch-drag-tiles [data-q="2"]');await release();
+  assert.ok(await evaluate(`memory.get('q:t0')===2 && !!document.querySelector('.single [data-q="2"] [data-id=t0]')`));
+  await click('#feedback button');await toggleOption('grid');
+  await size(320,568);await evaluate(`nt.context.language='en';nt.context.theme={dark:true,base:'glass'};fire('context')`);await settle();
+  await hold(row);await over('.tile[data-q="1"]');await screenshot('drag-tiles');await release();
+  assert.ok(await evaluate(`memory.get('q:t0')===1 && !!document.querySelector('.tile[data-q="1"][aria-pressed=true]')`));
+  await click('#feedback button');
+  await evaluate(`fixture.tasks.push(...Array.from({length:25},(_,i)=>({...fixture.tasks[0],id:'extra'+i})));fire('data')`);await settle();
+  await evaluate(`scrollTo(0,600)`);await settle();
+  const visible=await evaluate(`document.elementFromPoint(145,255).closest('.row').dataset.id`);
+  await hold(`[data-id="${visible}"] .row-main`);await over('.tiles.stuck .tile[data-q="3"]');await release();
+  assert.equal(await evaluate(`memory.get('q:${visible}')`),3);
+  await click('#feedback button');await evaluate(`scrollTo(0,0)`);await settle();
+  const p=await point(row);await touch('touchStart',p);await touch('touchMove',{x:p.x,y:p.y-90});await settle();await release();
+  assert.ok(await evaluate(`scrollY>0 && !memory.has('q:t0') && log.open.length===1 && !log.ops.length`));
   await call('Emulation.setTouchEmulationEnabled',{enabled:false});
-  console.log('PASS: long-press assignment, star and verified deletion undo, native menu, touch pull and cancel');
+  await size(1024,740);await evaluate(`scrollTo(0,0);nt.context.swipe={left:'delete',right:'more'};fire('context')`);await settle();
+  const pos=await point('.panel .row-main');
+  for(const type of ['mousePressed','mouseReleased'])await call('Input.dispatchMouseEvent',{type,...pos,button:'right',clickCount:1});
+  await settle();assert.deepEqual(await evaluate('[log.menus,log.swipes,log.ops,log.confirms]'),[[],[],[],[]]);
+  await size(390,660);await load('inbox','.inbox-dialog .tray .move');
+  assert.ok(await evaluate(`!!document.querySelector('[data-id=t13].targeted') && !document.querySelector('.controls,.board,.tray-scrim') && document.querySelector('.assign-label').textContent==='分配'`));
+  await click('.tray .move');await evaluate('window.back()');await settle();
+  assert.ok(await evaluate(`document.activeElement.matches('.tray .move') && !log.writes.length && !log.dialogs.length`));
+  await click('.tray .move');await click('.quadrant-card[data-q="1"]');
+  assert.ok(await evaluate(`document.querySelectorAll('.tray .move').length===1 && document.activeElement.matches('.tray .move') && !log.close.length`));
+  await click('#feedback button');assert.equal(await evaluate(`document.querySelectorAll('.tray .move').length`),2);
+  await click('.tray .complete');assert.ok(await evaluate(`document.querySelector('.tray .done-heading').textContent.includes('今日完成')`));await click('#feedback button');
+  await call('Emulation.setTouchEmulationEnabled',{enabled:true});
+  await hold('[data-id=t13] .row-main');await over('.touch-drag-tiles [data-q="0"]');await release();
+  assert.equal(await evaluate(`memory.get('q:t13')`),0);await click('#feedback [data-show]');
+  assert.deepEqual(await evaluate(`log.close.at(-1)`),{action:'view',id:'t13'});
+  await call('Emulation.setTouchEmulationEnabled',{enabled:false});
+  await size(320,430);await evaluate(`nt.context.language='en';nt.context.theme={dark:true,base:'glass'};fixture.tasks.find(t=>t.id==='t14').title='<b>Long</b>'.repeat(50);fire('context')`);await settle();
+  assert.ok(await evaluate(`!document.querySelector('.row b') && document.documentElement.scrollWidth<=innerWidth`));await screenshot('inbox-native');
+  await click('.tray .row-main');assert.deepEqual(await evaluate('log.close.at(-1)'),{action:'open',id:'t14'});
+  await evaluate(`fixture.tasks=[];fire('data')`);await settle();assert.ok(await evaluate(`!!document.querySelector('.inbox-empty')`));
+  await click('.tray [data-act=add]');assert.deepEqual(await evaluate('log.close.at(-1)'),{action:'add'});
+  console.log('PASS: touch drag, target colors, cancel, scroll, sticky tabs, no task menus, native Inbox and undo');
 }

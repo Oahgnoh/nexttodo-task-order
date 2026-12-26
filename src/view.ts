@@ -7,16 +7,14 @@ export type Board = Awaited<ReturnType<typeof readBoard>>;
 export type View = {
   filter: Omit<Criteria, 'days' | 'undatedInbox'>;
   active: Q; focus: Q | null; inbox: boolean; compact: boolean; narrow: boolean; grid: boolean;
-  limit: number; inboxExpanded: boolean;
+  limit: number; inboxExpanded: boolean; inboxOnly: boolean;
 };
 export const hasFilters = (f: View['filter']) => !!(f.folder || f.starOnly || f.range !== 'all');
-export const phoneGrid = (v: View) => v.narrow && v.grid;
+export const phoneGrid = (v: View) => v.narrow && v.grid && !v.inboxOnly;
 export const sortNames = () => ({due: tr('按截止时间', 'Due date'), new: tr('按添加时间', 'Newest first'), star: tr('标星优先', 'Starred first')});
 export const allFolders = () => tr('全部文件夹', 'All folders');
 export const rootName = (b: Pick<Board, 'data'>) => b.data.prefs?.root_name || tr('根目录', 'Root');
-export const filtersLabel = () => tr('筛选和设置', 'Filters and settings');
 export const resetLabel = () => tr('清除筛选', 'Clear filters');
-export const doneLabel = () => tr('显示今日完成的事项', 'Show tasks finished today');
 export const addLabel = () => tr('添加事项', 'Add task');
 const label = (text: string) => `aria-label="${esc(text)}" title="${esc(text)}"`;
 
@@ -61,17 +59,16 @@ export function paint(root: HTMLElement, board: Board, view: View) {
   const progress = `<button class="progress" data-act="finished" aria-haspopup="dialog" aria-controls="finished" ${label(progressLabel)}>
     <svg viewBox="0 0 20 20" aria-hidden="true"><g fill="none" stroke-width="2.5"><circle cx="10" cy="10" r="8" stroke="var(--nt-rail)"/>${ratio ? `<circle cx="10" cy="10" r="8" pathLength="100" stroke="var(--nt-primary)" stroke-linecap="round" stroke-dasharray="${ratio} 100"/>` : ''}</g></svg>
     <span class="progress-label">${tr('今日完成', 'Done today')}</span><strong>${todayCount}</strong></button>`;
-  const inboxButton = `<button class="tray-btn" data-act="inbox" aria-expanded="${view.inbox}">${icon('inbox','tray-icon')}<span class="tray-name">${names[4]}</span>${badge(4)}${icon('down','tray-arrow')}</button>`;
+  const inboxButton = `<button class="tray-btn" data-act="inbox">${icon('inbox','tray-icon')}<span class="tray-name">${names[4]}</span>${badge(4)}${icon('down','tray-arrow')}</button>`;
   const rangeLabel = tr('截止日期', 'Due date');
   const rangeOptions = Object.entries(ranges).map(([key, text]) => `<option value="${key}">${text}</option>`).join('');
   const clearLabel = (text: string) => label(tr(`清除筛选：${text}`,`Clear filter: ${text}`));
   const tools = `<div class="tools">
-      ${narrow ? '' : `<div class="folder-filter${filter.folder ? ' selected' : ''}">
+      ${narrow ? `<button data-act="folder" aria-pressed="${!!filter.folder}" ${label(`${tr('文件夹','Folder')} · ${folder}`)}>${icon('folder')}</button>` : `<div class="folder-filter${filter.folder ? ' selected' : ''}">
         <button data-act="folder" aria-pressed="${!!filter.folder}" ${label(folder)}>${icon('folder')}<span>${esc(folder)}</span>${filter.folder ? '' : icon('down')}</button>
         ${filter.folder ? `<button data-act="clear-folder" ${clearLabel(folder)}>${icon('close')}</button>` : ''}
-      </div>
-      <button data-act="sort" class="${filter.sort !== 'due' ? 'selected' : ''}" ${label(`${tr('排序', 'Sort')} · ${sortNames()[filter.sort]}`)}>${icon('sort')}</button>`}
-      <button class="tune" data-act="options" aria-haspopup="dialog" ${label(filtersLabel())} aria-pressed="${filter.starOnly || compact || filter.done || (narrow && (!!filter.folder || filter.sort !== 'due'))}">${icon('tune')}</button>
+      </div>`}
+      <button data-act="sort" aria-pressed="${filter.sort !== 'due'}" ${label(`${tr('排序', 'Sort')} · ${sortNames()[filter.sort]}`)}>${icon('sort')}</button>
   </div>`;
 
   function chip(key: string, text: string) {
@@ -113,12 +110,12 @@ export function paint(root: HTMLElement, board: Board, view: View) {
     const firstDone = filter.done ? items.findIndex(isDone) : -1;
     const collapsed = collapsedLimit(i as Q, view.limit);
     const expanded = i === 4 && view.inboxExpanded;
-    const limit = grid || expanded || selection === i ? items.length : collapsed;
+    const limit = grid || view.inboxOnly || expanded || selection === i ? items.length : collapsed;
     if (!items.length) {
       if (grid && hasFilters(filter)) return `<button class="empty no-match" data-act="clear-filters">${icon(quadrantIcons[i],'empty-icon')}<span>${tr('暂无匹配事项','No matches')}</span><span>${resetLabel()}</span></button>`;
       return `<button class="empty${noMatches ? ' is-short' : ''}" data-act="add" ${label(`${addLabel()} · ${names[i]}`)}>${icon(quadrantIcons[i],'empty-icon')}<span>${icon('plus')}${addLabel()}</span></button>`;
     }
-    const toggle = !grid && items.length > collapsed && selection !== i
+    const toggle = !grid && !view.inboxOnly && items.length > collapsed && selection !== i
       ? `<button class="more" data-act="more" aria-expanded="${expanded}">${expanded ? tr('收起列表', 'Show fewer') : tr(`查看其余 ${items.length - collapsed} 项`, `Show ${items.length - collapsed} more`)}${icon(i === 4 ? 'down' : 'expand')}</button>` : '';
     const divider = `<span class="done-heading">${tr('今日完成','Done today')} · ${items.length - firstDone}</span>`;
     return items.slice(0,limit).map((item,n) => (n === firstDone ? divider : '') + row(item,i)).join('') + toggle;
@@ -128,12 +125,11 @@ export function paint(root: HTMLElement, board: Board, view: View) {
   }
   function tray() {
     const hasItems = groups[4].length > 0;
-    if (grid) return `<div class="tray-scrim" data-act="inbox"></div>
-      <section class="tray" data-q="4" role="dialog" aria-modal="true" aria-label="${names[4]}">
-        <header><strong>${names[4]}</strong>${badge(4)}<button data-act="add" ${label(`${addLabel()} · ${names[4]}`)}>${icon('plus')}</button><button data-act="inbox" ${label(tr('收起待分配','Close Inbox'))}>${icon('close')}</button></header>
-        <div class="stack">${stack(4)}</div>
-      </section>`;
-    const actions = narrow || !hasItems ? inlineAdd(4) : `<span class="hint">${tr('拖到下方象限，或点右侧图标分配', 'Drag to a quadrant or use the right-hand control')}</span>
+    if (view.inboxOnly) return `<section class="tray" data-q="4" aria-label="${names[4]}">
+      <header>${inlineAdd(4)}${badge(4)}</header>
+      <div class="stack">${hasItems ? stack(4) : `<p class="inbox-empty">${hasFilters(filter) ? tr('暂无匹配事项','No matches') : tr('没有待分配事项','Inbox is empty')}</p>`}</div>
+    </section>`;
+    const actions = !hasItems ? inlineAdd(4) : `<span class="hint">${tr('拖到下方象限，或点右侧图标分配', 'Drag to a quadrant or use the right-hand control')}</span>
       <button data-act="add" ${label(tr('添加到待分配','Add to Inbox'))}>${icon('plus')}</button>`;
     return `<section class="tray" data-q="4" aria-label="${names[4]}">
       <header>${actions}<button data-act="inbox" ${label(tr('收起待分配', 'Collapse Inbox'))}>${icon('close')}</button></header>
@@ -157,6 +153,13 @@ export function paint(root: HTMLElement, board: Board, view: View) {
     </section>`;
   }
   root.className = `${narrow ? 'narrow' : 'wide'}${compact ? ' compact' : ''}${grid ? ' phone-grid' : ''}${tiled ? ' tiled' : ''}`;
+  if (view.inboxOnly) {
+    root.classList.add('inbox-dialog');
+    root.innerHTML = symbols + tray();
+    root.setAttribute('aria-busy','false');
+    formatDates(root, data);
+    return;
+  }
   let controls = root.querySelector('.controls');
   if (!controls) {
     const actions = `<div class="top">${progress}${inboxButton}</div>`;
@@ -172,7 +175,6 @@ export function paint(root: HTMLElement, board: Board, view: View) {
     }
     top.querySelector('.progress')!.outerHTML = progress;
     const inbox = top.querySelector('.tray-btn')!;
-    inbox.setAttribute('aria-expanded', String(view.inbox));
     inbox.querySelector('.tray-name')!.textContent = names[4];
     inbox.querySelector('.badge')!.textContent = String(counts[4]);
     inbox.querySelector('.badge')!.setAttribute('title', tr('未完成', 'Open tasks'));
@@ -186,14 +188,17 @@ export function paint(root: HTMLElement, board: Board, view: View) {
     controls.querySelector('.tools')!.outerHTML = tools;
     while (controls.nextSibling) controls.nextSibling.remove();
   }
+  const inbox = controls.querySelector('.tray-btn')!;
+  inbox.querySelector('.badge')!.toggleAttribute('data-many',counts[4] >= 100 || todayCount >= 100);
+  if (narrow) { inbox.setAttribute('aria-haspopup','dialog'); inbox.removeAttribute('aria-expanded'); }
+  else { inbox.removeAttribute('aria-haspopup'); inbox.setAttribute('aria-expanded',String(view.inbox)); }
   const toolsNode = controls.querySelector('.tools')!;
-  const toolRow = controls.querySelector(grid ? '.top' : '.toolbar')!;
+  const toolRow = controls.querySelector(narrow ? '.top' : '.toolbar')!;
   if (toolsNode.parentElement !== toolRow) toolRow.append(toolsNode);
   controls.insertAdjacentHTML('afterend', `${chips ? `<div class="chips">${chips}</div>` : ''}
-    ${view.inbox ? tray() : ''}
+    ${!narrow && view.inbox ? tray() : ''}
     ${narrow && !grid ? `<nav class="tiles${counts.slice(0,4).some(n => n >= 100) ? ' many' : ''}" aria-label="${tr('选择象限', 'Choose quadrant')}">${hints.map((_,i) => `<button class="tile" data-q="${i}" data-act="tile" aria-pressed="${active === i}" tabindex="${active === i ? 0 : -1}">${head(i)}</button>`).join('')}</nav>` : ''}
     <div class="board${selection !== null ? ' single' : ''}">${hints.map((_,i) => panel(i)).join('')}</div>`);
-  for (const el of root.querySelectorAll<HTMLElement>('.controls,.chips,.board')) el.inert = grid && view.inbox;
   root.setAttribute('aria-busy', 'false');
   formatDates(root, data);
 }

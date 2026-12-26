@@ -75,9 +75,8 @@ export async function checkAppearance({size,load,click,evaluate,settle,screensho
       return b.clientHeight>=44 && b.clientHeight===p.clientHeight && b.querySelector('.tray-icon').clientWidth>=18 &&
         getComputedStyle(b).color===getComputedStyle(p).color && getComputedStyle(b).backgroundColor==='rgba(0, 0, 0, 0)';})()`));
     await click('.tray-btn');
-    assert.ok(await evaluate(`document.querySelector('.tray-btn').ariaExpanded==='true' && getComputedStyle(document.querySelector('.tray-btn')).backgroundColor!=='rgba(0, 0, 0, 0)'`));
+    assert.ok(await evaluate(`log.dialogs.at(-1)[0]==='inbox' && !document.querySelector('.tray') && document.querySelector('.tray-btn').getAttribute('aria-haspopup')==='dialog'`));
     await screenshot(`inbox-glass-${dark?'dark':'light'}`);
-    await click('.tray-btn');
   }
   const switcher=await evaluate(`(() => {
     const s=getComputedStyle(document.querySelector('.tiles'));
@@ -85,14 +84,12 @@ export async function checkAppearance({size,load,click,evaluate,settle,screensho
   })()`);
   assert.deepEqual({pad:switcher.pad,gap:switcher.gap,bottom:switcher.bottom},{pad:3,gap:3,bottom:6});
   assert.equal((await surface('.tile:first-child')).radius,switcher.radius-switcher.pad);
-  await click('.tray-btn');
   for (const w of [390,320]) {
     await size(w,740);
     const gaps=await evaluate(`(() => {const rect=s=>document.querySelector(s).getBoundingClientRect();
-      return [rect('.tiles').top-rect('.tray').bottom,rect('.board').top-rect('.tiles').bottom]})()`);
-    assert.deepEqual(gaps,[6,6]);
+      return [rect('.tiles').top-rect('.controls').bottom,rect('.board').top-rect('.tiles').bottom]})()`);
+    assert.deepEqual(gaps,[0,6]);
   }
-  await click('.tray-btn');
   await size(320,640);await evaluate(`document.body.style.fontSize='20px';nt.context.language='en';fire('context')`);await settle();
   const clipped=await evaluate(`[...document.querySelectorAll('.top,.controls button,.ranges,.tile,.tile .title')]
     .filter(el=>el.clientWidth+1<el.scrollWidth).map(el=>el.className+': '+el.textContent.trim())`);
@@ -125,7 +122,7 @@ export async function checkAppearance({size,load,click,evaluate,settle,screensho
   await evaluate(`fixture.tasks=[];fire('data')`);await settle();
   assert.ok(await evaluate(`log.close.length===1 && log.close[0]===null && !document.querySelector('.quadrant-card')`));
   await size(320,600);
-  for (const [page,target,layer] of [['add','#task-title','.add-shell'],['filters','nt-switch','#filters'],['settings','#urgent-days','#rules']]) {
+  for (const [page,target,layer] of [['add','#task-title','.add-shell'],['settings','#urgent-days','#rules']]) {
     await load(page,target);
     for (const dark of [true,false]) {
       await theme(dark);
@@ -135,8 +132,7 @@ export async function checkAppearance({size,load,click,evaluate,settle,screensho
         await contrast('.add-shell .quadrant-copy > *,.placement,.selection-label,.row-action bdi');
       } else {
         assert.equal((await surface(layer)).alpha,0);
-        const edge=page==='filters'?'left':'right';
-        const action=page==='filters'?'[data-option=reset]':'#finish';
+        const edge='right', action='#finish';
         assert.ok(await evaluate(`(() => {
           const card=document.querySelector('nt-card'),button=document.querySelector('.dialog-actions nt-button${action}:only-child');
           if (!button) return false;
@@ -144,7 +140,7 @@ export async function checkAppearance({size,load,click,evaluate,settle,screensho
           return getComputedStyle(document.querySelector('main')).backgroundImage==='none' &&
             Math.abs(card.getBoundingClientRect().${edge}-r.${edge})<1 && r.width<innerWidth/2 && r.height>=44;
         })()`),`${page}: no extra glass backing; only ${action} aligns to the ${edge} edge of the card`);
-        await contrast(page==='filters'?'#filters .link-label,#filters bdi':'#rules nt-row,#rules .placement');
+        await contrast('#rules nt-row,#rules .placement');
         await screenshot(`${page}-glass-${dark?'dark':'light'}`);
       }
       assert.ok(await evaluate(`document.documentElement.scrollWidth<=innerWidth`));

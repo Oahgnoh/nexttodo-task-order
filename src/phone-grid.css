@@ -7,14 +7,7 @@
 }
 #app.phone-grid:has(+ #feedback:not([hidden])) {padding-bottom:max(10px,env(safe-area-inset-bottom))}
 #app.phone-grid .controls {padding:0; flex:none; margin:0; gap:3px}
-#app.phone-grid .top {margin:0; padding-left:4px; gap:4px}
-#app.phone-grid .tray-btn {padding-inline:4px}
-#app.phone-grid .tools {position:relative; padding-left:5px}
-.phone-grid .tools:before {content:''; width:1px; height:17px; background:var(--nt-outline-variant); position:absolute; left:0}
-#app.phone-grid .tools .tune {color:var(--ink); position:relative; width:40px}
-#app.phone-grid .tools .tune[aria-pressed=true] {background:none}
-.phone-grid .tune[aria-pressed=true]:after {content:''; position:absolute; top:6px; right:4px; height:6px; width:6px; border-radius:50%; border:2px solid var(--nt-surface); background:var(--nt-primary)}
-.phone-grid .tune .io {width:21px; height:21px}
+#app.phone-grid .top {margin:0}
 .phone-grid .chips {flex:none; flex-wrap:nowrap; margin:0}
 #app.phone-grid .chip {min-width:0; min-height:34px; padding-inline:9px}
 #app.phone-grid .chip.clear-star {flex:none}
@@ -36,7 +29,7 @@
 .phone-grid .stack::-webkit-scrollbar {width:3px}
 .phone-grid .stack::-webkit-scrollbar-thumb {background:var(--nt-outline-variant); border-radius:4px}
 .phone-grid .stack:focus-visible {outline:2px solid var(--nt-primary); outline-offset:-2px}
-#app.phone-grid .board :is(button,.row),#app.phone-grid .tray :is(button,.row) {scroll-margin-block:0}
+#app.phone-grid .board :is(button,.row) {scroll-margin-block:0}
 #app.phone-grid .stack .empty {flex-direction:column; min-height:44px; font-size:.83em; gap:5px}
 #app.phone-grid .empty .empty-icon {height:21px; width:21px}
 .phone-grid .no-match span:first-of-type {color:var(--muted)}
@@ -61,24 +54,7 @@
 #app.tiled.compact .board .row-main {font-size:.84em; gap:1px}
 .tiled.compact .mini-meta {font-size:max(11px,.79em)}
 
-/* The inbox stays out of the grid's sizing and can be dismissed without losing position. */
-.phone-grid .tray-scrim {position:fixed; inset:0; z-index:3; background:color-mix(in srgb,var(--nt-text) 35%,transparent); backdrop-filter:blur(2px)}
-:root[data-nt-scheme=dark] .phone-grid .tray-scrim {background:color-mix(in srgb,var(--nt-surface) 65%,transparent)}
-#app.phone-grid .tray {position:fixed; z-index:4; inset:auto 0 0; width:100%; max-width:610px; margin:auto; max-height:78vh; max-height:78dvh; padding:0 10px max(14px,env(safe-area-inset-bottom)); border-radius:var(--radius) var(--radius) 0 0; background:linear-gradient(var(--paper),var(--paper)) var(--backing)}
-#app.phone-grid .tray {translate:0 var(--pull,0px)}
-#app.phone-grid .tray header {flex:none; position:relative; padding:8px 0 2px 6px; gap:7px; touch-action:none; user-select:none; -webkit-user-select:none; cursor:grab}
-.phone-grid .tray header:before {content:''; position:absolute; top:5px; left:50%; width:34px; height:4px; margin-left:-17px; border-radius:4px; background:var(--nt-outline-variant); pointer-events:none}
-#app.phone-grid .tray.pulling header {cursor:grabbing}
-@media(prefers-reduced-motion:no-preference){
-  .phone-grid .tray:not(.pulling) {transition:translate .16s ease-out}
-}
-.phone-grid .tray header strong {color:var(--ink)}
-.phone-grid .tray header .badge {margin-right:auto}
-.phone-grid .tray .stack {flex:0 1 auto}
-#app.phone-grid:has(+ #feedback:not([hidden])) .tray {padding-bottom:calc(76px + env(safe-area-inset-bottom))}
-
 @media(max-width:370px){
-  #app.phone-grid .top {gap:2px; font-size:min(1em,4.1vw)}
   #app.phone-grid .panel-title {gap:4px; padding-left:7px}
   .panel-title .glyph {width:20px; height:20px}
   .panel-title .glyph .io {width:15px; height:15px}

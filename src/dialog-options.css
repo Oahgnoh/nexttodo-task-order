@@ -6,11 +6,11 @@
   --dialog-bottom:max(16px,var(--nt-space,8px),env(safe-area-inset-bottom));
 }
 body {margin:0}
-:root[data-dialog] :is(#rules,#filters) {
+:root[data-dialog] #rules {
   display:flow-root; box-sizing:border-box; color:var(--nt-text); background:transparent;
   padding-block:var(--dialog-top) var(--dialog-bottom); overflow-wrap:anywhere;
 }
-:root[data-dialog] :is(#rules,#filters) nt-card {margin-inline:var(--dialog-gutter)}
+:root[data-dialog] #rules nt-card {margin-inline:var(--dialog-gutter)}
 .dialog-actions {
   display:flex; align-items:center; justify-content:flex-end; flex-wrap:wrap; gap:var(--nt-space,8px);
   margin:var(--dialog-gap) var(--dialog-gutter) 0;

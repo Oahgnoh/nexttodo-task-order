@@ -1,14 +1,23 @@
+import { optionsKey, readOptions } from './filter-options';
 import { localize, problem, tr } from './shared';
 import { readRules, ruleKey, type Rules } from './store';
 import './settings.css';
 
 const root = document.querySelector<HTMLElement>('#rules')!;
+const switches = ['grid', 'compact', 'starOnly', 'done'] as const;
+type Switch = typeof switches[number];
+type Preferences = Record<Switch, boolean>;
 let current: Rules;
 let saved: Rules;
+let preferences: Preferences;
+let savedPreferences: Preferences;
 let timer: number | undefined;
 let saving = false;
 let finishing = false;
 let failure: 'save' | 'close' | undefined;
+
+const toggle = (key: Switch, label: string, note = '') => `<nt-row data-option="${key}">${label}${note ? `<span slot="sub">${note}</span>` : ''}
+  <nt-switch id="option-${key}" slot="end" aria-label="${label}"></nt-switch></nt-row>`;
 
 function draw() {
   const focus = document.activeElement;
@@ -27,6 +36,13 @@ function draw() {
     </nt-row>
     <span slot="note">${tr('手动指定的象限不受这些规则影响。点事项右侧的图标，选择「恢复自动分类」即可重新按规则分配。', 'Manual placements take priority. Use the control on the right of a task to return it to automatic placement.')}</span>
   </nt-card>
+  <nt-card label="${tr('看板显示', 'Board display')}">
+    ${toggle('grid', tr('展开四象限', 'Show all quadrants'), tr('仅手机：一屏显示四个象限，各自独立滚动。', 'Phones only: show all four lists at once and scroll each separately.'))}
+    ${toggle('compact', tr('紧凑排列', 'Compact rows'))}
+    ${toggle('starOnly', tr('只看标星', 'Starred only'))}
+    ${toggle('done', tr('显示今日完成的事项', 'Show tasks finished today'))}
+    <span slot="note">${tr('这些选项只保存在本机。', 'These options are saved on this device only.')}</span>
+  </nt-card>
   <div id="notice" role="alert"></div>
   ${dialog ? '<footer class="dialog-actions"><nt-button id="finish"></nt-button></footer>' : ''}`;
   update();
@@ -44,6 +60,11 @@ function update() {
     // These host controls do not consume a disabled attribute.
     field.inert = finishing;
   }
+  for (const key of switches) {
+    const row = root.querySelector<HTMLElement>(`nt-row[data-option="${key}"]`)!;
+    row.inert = finishing;
+    row.querySelector('nt-switch')!.toggleAttribute('checked', preferences[key]);
+  }
   const finish = root.querySelector('#finish');
   if (finish) {
     finish.toggleAttribute('disabled', finishing);
@@ -51,8 +72,8 @@ function update() {
     finish.textContent = finishing ? tr('正在保存…', 'Saving…') : tr('完成', 'Done');
   }
   root.querySelector('#notice')!.innerHTML = failure === 'save'
-    ? `<span>${tr('规则尚未保存。', 'Rules not saved.')}</span><nt-button variant="text" id="retry-save">${tr('重试保存', 'Retry save')}</nt-button>`
-    : failure === 'close' ? tr('规则已保存，请再点「完成」关闭窗口。', 'Rules saved. Tap Done again to close.') : '';
+    ? `<span>${tr('部分设置尚未保存。', 'Some settings were not saved.')}</span><nt-button variant="text" id="retry-save">${tr('重试保存', 'Retry save')}</nt-button>`
+    : failure === 'close' ? tr('设置已保存，请再点「完成」关闭窗口。', 'Settings saved. Tap Done again to close.') : '';
 }
 
 async function save() {
@@ -60,13 +81,20 @@ async function save() {
   if (saving) return; // The running writer will pick up the latest draft and any Done request.
   saving = true;
   try {
-    while (current.days !== saved.days || current.undatedInbox !== saved.undatedInbox) {
-      const draft = current;
-      try {
-        await nt.storage.set(ruleKey, draft);
-        saved = draft;
-      } catch {
-        if (draft !== current) continue;
+    while (true) {
+      const rulesChanged = current.days !== saved.days || current.undatedInbox !== saved.undatedInbox;
+      const displayChanged = switches.some(key => preferences[key] !== savedPreferences[key]);
+      if (!rulesChanged && !displayChanged) break;
+      const draft = current, display = preferences;
+      // A failed device write must not discard or repeat a successful synced rule change.
+      const [rulesResult, displayResult] = await Promise.allSettled([
+        rulesChanged ? nt.storage.set(ruleKey, draft) : undefined,
+        displayChanged ? nt.device.storage.set(optionsKey, {range:'all', folder:'', sort:'due', ...display}) : undefined,
+      ]);
+      if (rulesResult.status === 'fulfilled') saved = draft;
+      if (displayResult.status === 'fulfilled') savedPreferences = display;
+      if (draft !== current || display !== preferences) continue;
+      if (rulesResult.status === 'rejected' || displayResult.status === 'rejected') {
         failure = 'save';
         finishing = false;
         update();
@@ -83,14 +111,30 @@ async function save() {
 
 async function load() {
   try {
-    current = saved = readRules(await nt.storage.get(ruleKey));
+    const [rules, options] = await Promise.all([nt.storage.get(ruleKey), nt.device.storage.get(optionsKey)]);
+    current = saved = readRules(rules);
+    const {grid, compact, starOnly, done} = readOptions(options) ?? {grid:true, compact:false, starOnly:false, done:false};
+    preferences = savedPreferences = {grid, compact, starOnly, done};
     draw();
   } catch (error) {
     root.innerHTML = `<p role="alert">${problem(error)}</p><nt-button variant="tonal" id="retry">${tr('重新加载','Retry')}</nt-button>`;
   }
 }
+
+function changeSwitch(target: Element, checked?: boolean) {
+  const option = target.closest<HTMLElement>('nt-row[data-option]')?.dataset.option;
+  const key = switches.find(key => key === option);
+  if (!key || finishing || preferences[key] === checked) return;
+  preferences = {...preferences, [key]:checked ?? !preferences[key]};
+  failure = undefined;
+  update();
+  void save();
+}
+
 root.addEventListener('click', e => {
-  const b = e.target instanceof Element ? e.target.closest<HTMLElement>('nt-button') : null;
+  if (!(e.target instanceof Element) || e.target.closest('nt-switch')) return;
+  if (e.target.closest('nt-row[data-option]')) return changeSwitch(e.target);
+  const b = e.target.closest<HTMLElement>('nt-button');
   if (!b || finishing || b.hasAttribute('disabled')) return;
   if (b.id === 'retry') { b.setAttribute('disabled', ''); void load(); return; }
   failure = undefined;
@@ -103,6 +147,7 @@ root.addEventListener('click', e => {
 root.addEventListener('change', e => {
   const field = e.target;
   if (finishing || !(field instanceof HTMLElement)) return;
+  if (field.matches('nt-switch')) return changeSwitch(field, field.hasAttribute('checked'));
   const value = field.getAttribute('value');
   if (field.id === 'urgent-days') {
     const days = Number(value);

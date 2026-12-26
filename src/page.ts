@@ -3,16 +3,19 @@ import { localize, navigateChoices, problem, quadrantNames, tr } from './shared'
 import { keyFor, markDone, paths, readBoard, setPin } from './store';
 import { chooseFolder, chooseSort, optionsKey, readOptions } from './filter-options';
 import { openFinished } from './finished';
-import { bindTrayPull, deletionMarker, deletionToUndo } from './phone-actions';
-import { addLabel, clearDueCache, filtersLabel, paint, phoneGrid, type Board, type View } from './view';
+import { pickInInbox } from './inbox';
+import { bindTouchDrag } from './touch-drag';
+import { addLabel, clearDueCache, paint, phoneGrid, type Board, type View } from './view';
 import './page.css';
 import './phone-grid.css';
 
 const root = document.querySelector<HTMLElement>('#app')!;
 const feedback = document.querySelector<HTMLElement>('#feedback')!;
 const media = matchMedia('(max-width: 760px)');
-const isNarrow = () => media.matches || nt.context.layout === 'narrow';
+const inboxOnly = root.hasAttribute('data-inbox');
+const isNarrow = () => inboxOnly || media.matches || nt.context.layout === 'narrow';
 const view: View = {
+  inboxOnly,
   filter: { range: 'all', folder: '', sort: 'due', starOnly: false, done: false },
   active: 0, focus: null, inbox: false, compact: false, grid: true, narrow: isNarrow(), limit: 1, inboxExpanded: false,
 };
@@ -21,22 +24,32 @@ let loading: Promise<void> | undefined;
 let dirty = false, busy = false;
 let dragging: string | undefined;
 let back: (() => void) | undefined;
-let inboxBack: (() => void) | undefined;
 type Reveal = { id: string };
 let undo: (() => Promise<Reveal | void>) | undefined;
 let messageTimer: number;
-let press: {row: HTMLElement; pointer: number; x: number; y: number; timer: number} | undefined;
-let heldRow: HTMLElement | undefined;
+let optionsRevision = 0;
+const inboxArgs = inboxOnly ? readOptions(nt.context.args) : undefined;
+if (inboxArgs) {
+  const {compact, grid, ...filter} = inboxArgs;
+  Object.assign(view, {compact, grid, filter});
+}
 
-// Only the switches persist across board sessions, not date/folder filters or sort.
-const initialOptions = nt.device.storage.get(optionsKey).then(raw => {
+// A settings page uses a separate frame. Refresh only the four local switches;
+// the board's current folder, date and sort belong to this session.
+async function loadPreferences() {
+  if (inboxOnly) return false;
+  const revision = ++optionsRevision;
+  const raw = await nt.device.storage.get(optionsKey).catch(error => { void nt.ui.toast(problem(error)); });
   const options = readOptions(raw);
-  if (!options) return;
+  if (!options || revision !== optionsRevision) return false;
+  if (view.grid === options.grid && view.compact === options.compact && view.filter.starOnly === options.starOnly && view.filter.done === options.done) return false;
+  if (view.narrow && view.grid !== options.grid && view.focus !== null) zoom(null);
   view.filter.starOnly = options.starOnly;
   view.filter.done = options.done;
   view.compact = options.compact;
   view.grid = options.grid;
-}, error => nt.ui.toast(problem(error)));
+  return true;
+}
 
 // Renders replace the board. Keep the same control focused, never the next task's checkbox.
 function focusTarget() {
@@ -54,7 +67,7 @@ function focusTarget() {
   }
   if (panel) return `[data-q="${panel.dataset.q}"]:is(.panel,.tray) ${control}`;
   if (q) return `.tile[data-q="${q}"]`;
-  if (act === 'clear-folder' && !view.filter.folder) return '.controls [data-act=folder],.controls [data-act=options]';
+  if (act === 'clear-folder' && !view.filter.folder) return '.controls [data-act=folder]';
   return `.controls ${control},.chips ${control}`;
 }
 
@@ -114,14 +127,6 @@ function draw() {
     }
     for (const list of phoneLists()) list.scrollTop = positions.get(listKey(list)) ?? 0;
   } else if (view.narrow) shrinkTiles();
-  if (grid && view.inbox) {
-    inboxBack ??= nt.ui.onBack(() => { inboxBack = undefined; closeTray(); }, {title:quadrantNames()[4]});
-    bindTrayPull(root.querySelector<HTMLElement>('.tray')!, () => { if (!busy) closeTray(); });
-    const next = target && root.querySelector<HTMLElement>(target);
-    (next && next.closest('.tray') ? next : root.querySelector<HTMLElement>('.tray [data-act=inbox]'))?.focus({preventScroll:true});
-    return;
-  }
-  if (inboxBack) { inboxBack(); inboxBack = undefined; }
   if (target) {
     const next = root.querySelector<HTMLElement>(target) ?? root.querySelector<HTMLElement>('.tile[aria-pressed=true]');
     next?.focus({ preventScroll:true });
@@ -161,11 +166,12 @@ async function drain() {
       dirty = false;
       let snapshot: Board;
       try {
-        [snapshot] = await Promise.all([readBoard(nt, reuse), initialOptions]);
+        [snapshot] = await Promise.all([readBoard(nt, reuse), loadPreferences()]);
       } catch (error) {
         // A newer data event gets another chance instead of being hidden by an older failure.
         if (dirty) continue;
         board = undefined;
+        cancelTouch();
         dragging = undefined;
         clearHighlight();
         dismiss();
@@ -223,7 +229,10 @@ feedback.addEventListener('click', e => {
   const button = (e.target as Element).closest('button');
   if (!button || !undo || busy) return;
   if (button.dataset.show) {
-    if (!revealItem(button.dataset.show)) void nt.ui.toast(tr('当前视图中没有此事项。','This task is not in the current view.'));
+    const id = button.dataset.show;
+    if (inboxOnly) return void run(() => nt.ui.close({action:'view',id}));
+    if (view.narrow && placement(id)?.q === 4) return void run(() => openInbox(id));
+    if (!revealItem(id)) void nt.ui.toast(tr('当前视图中没有此事项。','This task is not in the current view.'));
     button.remove();
     return;
   }
@@ -241,6 +250,17 @@ function closeTray() {
   root.querySelector<HTMLElement>('.tray-btn')?.focus({preventScroll:true});
 }
 
+async function openInbox(target = ''): Promise<void> {
+  const result = await nt.ui.dialog('inbox', {title:quadrantNames()[4], args:{...view.filter, grid:view.grid, compact:view.compact, target}});
+  await refresh();
+  root.querySelector<HTMLElement>('.tray-btn')?.focus({preventScroll:true});
+  if (!result || typeof result !== 'object' || Array.isArray(result)) return;
+  if (result.action === 'add') return add(4);
+  if (typeof result.id !== 'string' || !placement(result.id)) return;
+  if (result.action === 'open') return nt.ui.open(result.id);
+  if (result.action === 'view' && !revealItem(result.id)) await nt.ui.toast(tr('当前视图中没有此事项。','This task is not in the current view.'));
+}
+
 function zoom(q: Q | null) {
   back?.();
   back = undefined;
@@ -251,7 +271,7 @@ function zoom(q: Q | null) {
   }
 }
 function reveal(q: Q) {
-  if (q === 4) view.inbox = true;
+  if (q === 4) view.inbox = !view.narrow;
   else {
     view.active = q;
     if (view.focus !== null && view.focus !== q) zoom(q);
@@ -271,9 +291,14 @@ function revealItem(id: string): boolean {
   const { groups } = group(board.data, board.pinned, { ...view.filter, ...board.rules }, localDay());
   const index = groups[found.q].findIndex(item => item.id === id);
   if (index < 0) return false;
+  if (found.q === 4 && view.narrow && !inboxOnly) {
+    const button = root.querySelector<HTMLElement>('.tray-btn');
+    button?.scrollIntoView({block:'nearest'});
+    return true;
+  }
   reveal(found.q);
   const selection = view.narrow ? view.active : view.focus;
-  if (!phoneGrid(view) && selection !== found.q && index >= collapsedLimit(found.q, view.limit)) {
+  if (!inboxOnly && !phoneGrid(view) && selection !== found.q && index >= collapsedLimit(found.q, view.limit)) {
     if (found.q === 4) view.inboxExpanded = true;
     else zoom(found.q);
   }
@@ -293,12 +318,13 @@ function revealItem(id: string): boolean {
 }
 async function choosePlacement(id: string, inTray: boolean) {
   const title = inTray ? tr('分配象限', 'Assign quadrant') : tr('调整象限', 'Change quadrant');
-  const result = await nt.ui.dialog('assign', {title, args:{id}});
+  const taskBefore = placement(id)?.item;
+  if (!taskBefore || !board) return;
+  const result = inboxOnly ? await pickInInbox(root, board, taskBefore) : await nt.ui.dialog('assign', {title, args:{id}});
   // The board may have refreshed while NextTodo was showing the dialog.
   if (loading) await loading;
   const row = root.querySelector<HTMLElement>(`.row[data-id="${CSS.escape(id)}"]:not(.done)`);
-  // The four small cells use the title itself as the long-press target.
-  const trigger = row?.querySelector<HTMLButtonElement>('.move') ?? row?.querySelector<HTMLButtonElement>('.row-main');
+  const trigger = row?.querySelector<HTMLButtonElement>('.move');
   trigger?.focus({preventScroll:true});
   if (!board || !trigger || !result || typeof result !== 'object' || Array.isArray(result)) return;
   const { q, from } = result;
@@ -310,111 +336,11 @@ async function choosePlacement(id: string, inTray: boolean) {
   if (task) await move(task, q === -1 ? undefined : q as Q);
 }
 
-async function unchanged(t: Item) {
-  const live = (await nt.data()).tasks.find(item => item.id === t.id);
-  return live && live.updated_at === t.updated_at && live.status === t.status && live.title === t.title && !!live.starred === !!t.starred;
-}
-
-async function changeStar(t: Item) {
-  const starred = !t.starred;
-  const write = (value: boolean) => commit(() => nt.apply([{op:'task.update', id:t.id, starred:value}]));
-  dismiss();
-  await write(starred);
-  const after = placement(t.id);
-  if (!after || !!after.item.starred !== starred) return nt.ui.toast(tr('未确认标星状态，请刷新后核对。','Could not confirm the star change. Check the task again.'));
-  const state = starred ? tr('已标星','Starred') : tr('已取消标星','Unstarred');
-  const location = revealItem(t.id) ? quadrantNames()[after.q] : tr('当前筛选下不可见','Hidden by the current filter');
-  message(`${state} · ${location}`, async () => {
-    if (!await unchanged(after.item)) {
-      await refresh();
-      return nt.ui.toast(tr('事项已更改，未撤销。','Task changed. Nothing undone.'));
-    }
-    await write(!starred);
-    return {id:t.id};
-  });
-}
-
-async function deleteFromGrid(t: Item) {
-  const before = await deletionMarker(nt);
-  if (!await unchanged(t)) throw {code:'conflict'};
-  dismiss();
-  await commit(() => nt.apply([{op:'task.delete', id:t.id}]));
-  if (!board || placement(t.id)) return nt.ui.toast(tr('未确认删除，请刷新后核对。','Could not confirm deletion. Check the task again.'));
-  const batch = await deletionToUndo(nt, t.id, before);
-  if (!batch) return nt.ui.toast(tr('已删除事项。可在 NextTodo 的更改记录中核对。','Task deleted. Check the change log in NextTodo.'));
-  message(`${tr('已删除','Deleted')} · ${t.title}`, async () => {
-    if (placement(t.id) || await nt.undo(batch) === null) {
-      await refresh();
-      return nt.ui.toast(tr('删除记录已变化，未撤销。','Deletion changed. Nothing undone.'));
-    }
-    await refresh();
-    return {id:t.id};
-  });
-}
-
-// A swipe may delete a task. Resolve the side when invoked, not when the menu opened.
-function moreSide() {
-  return (['left','right'] as const).find(side => nt.context.swipe?.[side] === 'more');
-}
-async function nativeMenu(t: Item, at: HTMLElement) {
-  const side = moreSide();
-  if (!side || !nt.ui.swipe) return false;
-  try { await nt.ui.swipe(t.id, side, {at}); return true; }
-  catch (error) { if ((error as {code?:string})?.code !== 'unsupported') throw error; }
-  return false;
-}
-
-async function taskActions(t: Item, at: HTMLElement): Promise<void> {
-  const grid = phoneGrid(view);
-  if (!grid && await nativeMenu(t, at)) return;
-  const inTray = !!at.closest('.tray');
-  const actions = [{value:'star', label:t.starred ? tr('取消标星','Unstar') : tr('标星','Star')}];
-  if (grid && !isDone(t)) actions.unshift({value:'move', label:inTray ? tr('分配象限','Assign quadrant') : tr('调整象限','Change quadrant')});
-  if (grid && moreSide()) actions.push({value:'more', label:tr('更多操作','More actions')});
-  actions.push({value:'delete', label:tr('删除事项','Delete task')});
-  const action = await nt.ui.choose(actions, {at});
-  if (!action) return;
-  if (action === 'more') {
-    if (!at.isConnected || !await nativeMenu(t, at)) await nt.ui.toast(tr('原生菜单不可用。','Native menu unavailable.'));
-  } else if (action === 'move' && grid && !isDone(t)) {
-    await choosePlacement(t.id, inTray);
-  } else if (action === 'star') {
-    if (grid) {
-      if (!await unchanged(t)) throw {code:'conflict'};
-      return changeStar(t);
-    }
-    await commit(() => nt.apply([{op:'task.update', id:t.id, starred:!t.starred}]));
-  } else if (action === 'delete') {
-    const title = t.title.length > 60 ? t.title.slice(0, 60) + '…' : t.title;
-    if (!await nt.ui.confirm(tr(`删除事项「${title}」？`, `Delete “${title}”?`))) return;
-    if (grid) return deleteFromGrid(t);
-    await commit(() => nt.apply([{op:'task.delete', id:t.id}]));
-  }
-}
-
-function clearLongPress() {
-  clearTimeout(press?.timer);
-  press?.row.classList.remove('touch-pressed');
-  press = undefined;
-}
-
-function showActions(row: HTMLElement) {
-  clearLongPress();
-  if (!row.isConnected || dragging) return;
-  const task = board?.data.tasks.find(item => item.id === row.dataset.id);
-  if (!task) return;
-  void run(async () => {
-    row.classList.add('menu-open');
-    try { await taskActions(task, row); }
-    finally { row.classList.remove('menu-open'); }
-  });
-}
-
 async function move(t: Item, q: Q | undefined) {
   if (!board || isDone(t)) return;
   const old = board.pinned.get(t.id);
   if (old === q) return;
-  const index = view.narrow && view.inbox ? [...root.querySelectorAll('.tray .row:not(.done)')]
+  const index = inboxOnly ? [...root.querySelectorAll('.tray .row:not(.done)')]
     .findIndex(row => row.getAttribute('data-id') === t.id) : -1;
   await commit(() => setPin(nt.storage, t.id, q), t.id);
   const current = placement(t.id);
@@ -422,7 +348,7 @@ async function move(t: Item, q: Q | undefined) {
   if (board.pinned.get(t.id) !== q) return nt.ui.toast(tr('分类已变更，请核对当前位置。','Placement changed. Check the current quadrant.'));
   // Let people work through their inbox without having to reopen it after every tap.
   const remaining = root.querySelectorAll<HTMLButtonElement>('.tray .move');
-  const stay = index >= 0 && view.narrow && current.q !== 4 && remaining.length > 0;
+  const stay = inboxOnly && current.q !== 4;
   const visible = stay || revealItem(t.id);
   const name = quadrantNames()[current.q];
   const text = q === undefined ? tr(`已恢复自动分类 · ${name}`, `Automatic · ${name}`) : tr(`已固定在「${name}」`, `Pinned to ${name}`);
@@ -434,8 +360,8 @@ async function move(t: Item, q: Q | undefined) {
     }
     await commit(() => setPin(nt.storage, t.id, old), t.id);
     return { id: t.id };
-  }, undefined, stay ? t.id : undefined);
-  if (stay) {
+  }, undefined, stay || (!inboxOnly && view.narrow && current.q === 4) ? t.id : undefined);
+  if (stay && index >= 0 && remaining.length) {
     const next = remaining[Math.min(index, remaining.length - 1)];
     next.focus({preventScroll:true});
     next.scrollIntoView({block:'nearest'});
@@ -492,7 +418,8 @@ async function complete(t: Item) {
   });
 }
 
-async function add(q: Q) {
+async function add(q: Q): Promise<void> {
+  if (inboxOnly) return nt.ui.close({action:'add'});
   const { folder, range, starOnly } = view.filter;
   const result = await nt.ui.dialog('add', { title: addLabel(), args: {
     q, folder: folder && folder !== 'root' ? folder : null, rootName:board?.data.prefs?.root_name || '',
@@ -502,6 +429,7 @@ async function add(q: Q) {
   dismiss();
   await refresh();
   const t = board?.data.tasks.find(it => it.id === result.id);
+  if (t && view.narrow && placement(t.id)?.q === 4 && revealItem(t.id)) return openInbox(t.id);
   if (t && board && !revealItem(t.id)) {
     message(tr('已添加，当前筛选下不可见。','Added outside the current filter.'), async () => {
       await clearStar();
@@ -513,31 +441,14 @@ async function add(q: Q) {
 
 async function clearStar() {
   if (!view.filter.starOnly) return;
+  ++optionsRevision;
   await nt.device.storage.set(optionsKey, {...view.filter, compact:view.compact, grid:view.grid, starOnly:false});
   view.filter.starOnly = false;
 }
 
 async function menu(at: HTMLElement, which: string) {
   if (!board) return;
-  if (which === 'options') {
-    const dialogId = nt.id();
-    let result = await nt.ui.dialog('filters', {title:filtersLabel(), args:{...view.filter, compact:view.compact, grid:view.grid, narrow:view.narrow, dialogId}});
-    if (result === null) {
-      // Outside tap / system close: ignore earlier dialogs if nothing changed this time.
-      const saved = await nt.device.storage.get(optionsKey);
-      if (!saved || typeof saved !== 'object' || Array.isArray(saved) || saved.dialogId !== dialogId) return;
-      result = saved;
-    }
-    if (!board) return;
-    const options = readOptions(result);
-    if (!options) return;
-    const {compact, grid, ...filter} = options;
-    if (filter.folder && filter.folder !== 'root' && !paths(board.data).has(filter.folder)) filter.folder = '';
-    view.filter = filter;
-    view.compact = compact;
-    if (view.narrow && grid !== view.grid && view.focus !== null) zoom(null);
-    view.grid = grid;
-  } else if (which === 'folder') await chooseFolder(at, view.filter, board.data);
+  if (which === 'folder') await chooseFolder(at, view.filter, board.data);
   else if (which === 'sort') await chooseSort(at, view.filter);
   draw();
 }
@@ -551,7 +462,7 @@ async function click(b: HTMLElement) {
   const id = b.closest<HTMLElement>('.row')?.dataset.id;
   const t = id ? board.data.tasks.find(item => item.id === id) : undefined;
   if (t) {
-    if (act === 'open' || b.matches('.row')) return nt.ui.open(t.id);
+    if (act === 'open' || b.matches('.row')) return inboxOnly ? nt.ui.close({action:'open',id:t.id}) : nt.ui.open(t.id);
     if (act === 'complete') return complete(t);
     if (act === 'move') return choosePlacement(t.id, q === 4);
   }
@@ -560,7 +471,10 @@ async function click(b: HTMLElement) {
     case 'clear-star': await clearStar(); break;
     case 'clear-folder': view.filter.folder = ''; break;
     case 'finished': return openFinished(view);
-    case 'inbox': if (view.inbox) return closeTray(); view.inbox = true; break;
+    case 'inbox':
+      if (view.narrow) return openInbox();
+      if (view.inbox) return closeTray();
+      view.inbox = true; break;
     case 'zoom': zoom(view.focus === null ? q! : null); break;
     case 'tile': {
       if (view.active === q) return;
@@ -586,17 +500,12 @@ async function click(b: HTMLElement) {
       return;
     }
     case 'add': return q === undefined ? undefined : add(q);
-    case 'options': case 'folder': case 'sort': return menu(b, act);
+    case 'folder': case 'sort': return menu(b, act);
   }
   draw();
 }
 root.addEventListener('click', e => {
   const b = (e.target as Element).closest<HTMLElement>('[data-act],.row');
-  if (heldRow?.contains(b) && e.detail !== 0) {
-    heldRow = undefined;
-    e.preventDefault();
-    return;
-  }
   if (b && !dragging) void run(() => click(b));
 });
 
@@ -604,33 +513,32 @@ root.addEventListener('contextmenu', e => {
   const row = (e.target as Element).closest<HTMLElement>('.row');
   if (!row) return;
   e.preventDefault();
-  // Some WebViews fire contextmenu before the timer, others after it.
-  if (heldRow === row) return;
-  if (press?.row === row || e.pointerType === 'touch') heldRow = row;
-  showActions(row);
 });
 
-root.addEventListener('pointerdown', e => {
-  clearLongPress();
-  heldRow = undefined;
-  if (e.pointerType !== 'touch' || !e.isPrimary || busy) return;
-  const row = (e.target as Element).closest<HTMLElement>('.row');
-  if (!row) return;
-  // Touch WebViews may defer :active until finger-up or skip it altogether.
-  if (!(e.target as Element).closest('.complete,.move')) row.classList.add('touch-pressed');
-  const timer = window.setTimeout(() => {
-    heldRow = row;
-    showActions(row);
-  }, 500);
-  press = {row, pointer:e.pointerId, x:e.clientX, y:e.clientY, timer};
+let touchOrigin: {id:string; q:Q; pin?:Q} | undefined;
+const cancelTouch = bindTouchDrag(root, {
+  canStart: () => !busy && !dragging && !!board && !root.hidden,
+  start(id) {
+    const source = placement(id);
+    if (!source) return;
+    touchOrigin = {id, q:source.q, pin:board?.pinned.get(id)};
+    dragging = id;
+  },
+  finish(q) {
+    const source = touchOrigin;
+    touchOrigin = undefined;
+    dragging = undefined;
+    if (!source || q === null || q === source.q) return draw();
+    void run(async () => {
+      if (loading) await loading;
+      const current = placement(source.id);
+      if (!current || current.q !== source.q || isDone(current.item) || board?.pinned.get(source.id) !== source.pin ||
+          await nt.storage.get(keyFor(source.id)) !== source.pin) throw {code:'conflict'};
+      await move(current.item, q);
+    });
+  },
 });
-root.addEventListener('pointermove', e => {
-  if (press && e.pointerId === press.pointer && Math.hypot(e.clientX - press.x, e.clientY - press.y) > 8) clearLongPress();
-});
-window.addEventListener('pointerup', clearLongPress);
-window.addEventListener('pointercancel', clearLongPress);
-window.addEventListener('blur', clearLongPress);
-window.addEventListener('scroll', clearLongPress, {passive:true, capture:true});
+
 root.addEventListener('change', e => {
   if (!(e.target instanceof HTMLElement) || !e.target.matches('.ranges')) return;
   const range = e.target.getAttribute('value');
@@ -687,8 +595,10 @@ root.addEventListener('drop', e => {
 });
 root.addEventListener('dragend', () => { endDrag(); draw(); });
 function resize() {
+  cancelTouch();
   const narrow = isNarrow();
   if (narrow !== view.narrow && view.focus !== null) zoom(null);
+  if (narrow) view.inbox = false;
   view.narrow = narrow;
   draw();
 }
@@ -706,9 +616,15 @@ window.addEventListener('resize', () => {
 });
 window.addEventListener('scroll', () => { if (view.narrow) shrinkTiles(); }, {passive:true});
 nt.on('data', dataChanged);
+window.addEventListener('focus', () => {
+  if (!busy && !loading && !dragging) void loadPreferences().then(changed => { if (changed) draw(); });
+});
 nt.on('context', () => { clearDueCache(); resize(); midnight(); void refresh(); });
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden) { clearDueCache(); midnight(); void refresh(); }
 });
 midnight();
-void refresh();
+void refresh().then(() => {
+  const args = nt.context.args;
+  if (inboxOnly && args && typeof args === 'object' && !Array.isArray(args) && typeof args.target === 'string' && args.target) revealItem(args.target);
+});
