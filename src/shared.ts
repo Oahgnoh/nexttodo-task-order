@@ -12,7 +12,10 @@ export const quadrantHints = () => [
 ];
 
 export function localize() {
-  document.documentElement.lang = tr('zh-CN', 'en');
+  const html = document.documentElement;
+  html.lang = tr('zh-CN', 'en');
+  html.toggleAttribute('data-glass', nt.context.theme.base === 'glass');
+  html.toggleAttribute('data-dialog', nt.context.place === 'dialog');
 }
 
 /** Arrow keys select in radio groups, but only move focus for immediate actions. */

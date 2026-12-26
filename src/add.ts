@@ -1,6 +1,6 @@
 import "./add.css";
 import type { PluginOp } from "@nexttodo/plugin";
-import { escape as esc, navigateChoices, quadrantNames, tr as t } from "./shared";
+import { escape as esc, localize, navigateChoices, quadrantNames, tr as t } from "./shared";
 import { icon, symbols } from "./icons";
 import { placementGrid } from "./choices";
 import { assign, localDay } from "./model";
@@ -70,7 +70,6 @@ function render(focus?: string): void {
   const focused = document.activeElement as HTMLElement | null;
   focus ??= focused?.dataset.testid;
   const caret = focused instanceof HTMLInputElement ? [focused.selectionStart,focused.selectionEnd] : null;
-  document.documentElement.lang = state.language === 'zh' ? 'zh-CN' : 'en';
   const folderName = state.folderPending ? t("正在读取文件夹…", "Loading folder…")
     : state.folderLabel || (state.folder ? t("已选择文件夹", "Folder selected") : t("根目录", "Root folder"));
   const dateLabel = state.date || t("未设置", "Not set");
@@ -339,6 +338,7 @@ function bind(): void {
 
 function init(): void {
   args();
+  localize();
   state.language = nt.context.language === "en" ? "en" : "zh";
   // Some mobile WebViews pan or shrink the visual viewport without resizing the layout.
   const viewport = window.visualViewport;
@@ -361,7 +361,8 @@ function init(): void {
     if (field && !state.folderPending) field.title = field.textContent = state.folderLabel;
   }).catch(() => {});
   nt.on("context", (context) => {
-    // A palette change only updates host CSS variables. Keep the focused input and caret.
+    // Refresh the surface without replacing the focused input on a palette change.
+    localize();
     if (state.language === context.language) return;
     state.language = context.language;
     render();

@@ -11,7 +11,6 @@ let finishing = false;
 let failure: 'save' | 'close' | undefined;
 
 function draw() {
-  localize();
   const focus = document.activeElement instanceof HTMLButtonElement ? document.activeElement : null;
   const title = tr('自动分类', 'Automatic placement');
   root.innerHTML = `<nt-card label="${title}">
@@ -121,5 +120,6 @@ root.addEventListener('click', e => {
   clearTimeout(timer);
   timer = window.setTimeout(save, 160);
 });
-nt.on('context', () => { if (current) draw(); });
+localize();
+nt.on('context', () => { localize(); if (current) draw(); });
 void load();

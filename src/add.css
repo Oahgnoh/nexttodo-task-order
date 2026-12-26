@@ -3,7 +3,7 @@
 * { box-sizing: border-box; }
 body { margin: 0; }
 button, input { font: inherit; }
-button { border: 0; margin: 0; padding: 0; cursor: pointer; color: inherit; background: none; box-shadow: none; }
+button { border: 0; margin: 0; padding: 0; cursor: pointer; color: inherit; background: none; box-shadow: none; white-space: normal; }
 button:disabled { cursor: default; opacity: .48; }
 button:focus-visible { outline: 2px solid var(--nt-primary); outline-offset: 1px; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; }
@@ -23,9 +23,10 @@ button:not(:disabled,.primary,.quadrant-card):active { background: var(--nt-pres
   border: 1px solid var(--nt-outline-variant); border-radius: var(--nt-radius-small, 10px);
   background: var(--nt-surface-container, var(--nt-surface));
 }
+:root[data-glass] .title-field { background: var(--backing); }
 .title-field:focus-within { border-color: var(--nt-primary); box-shadow: 0 0 0 2px color-mix(in srgb, var(--nt-primary) 12%, transparent); }
 .title-field input { width: 100%; min-width: 0; border: 0; outline: 0; padding: 0; color: var(--nt-text); background: transparent; box-shadow: none; }
-.title-field input::placeholder { color: var(--muted); }
+.title-field input::placeholder { color: var(--muted); opacity: 1; }
 .title-field:has([aria-invalid=true]) { border-color: var(--nt-error); box-shadow: none; }
 .star-button { display: grid; place-items: center; width: 46px; min-height: 46px; flex: none; color: var(--muted); border-radius: 50%; }
 .star-button .io { width: 21px; height: 21px; }
@@ -57,7 +58,7 @@ h2 { margin: 0; font-size: .9em; font-weight: 600; }
 .error[hidden] { display: none; }
 .error .io { width: 16px; height: 16px; }
 .actions { display: flex; flex: none; justify-content: flex-end; gap: 8px; padding: 12px var(--gutter) max(16px, env(safe-area-inset-bottom)); }
-.actions button { min-height: 44px; padding: 0 18px; border-radius: var(--small); font-size: .9em; font-weight: 600; }
+.actions button { min-height: 44px; padding: 0 18px; border-radius: var(--small); font-size: .9em; font-weight: 600; overflow-wrap: anywhere; }
 .primary { min-width: 112px; color: var(--nt-on-primary); background: var(--nt-primary); }
 
 @media (hover: hover) {

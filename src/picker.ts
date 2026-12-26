@@ -33,18 +33,31 @@ export function createPicker(onPick: (id: string, q: Q | undefined) => void) {
     const html = `<section>
       <header><div><span id="assign-label">${label}</span><strong id="assign-task" dir="auto">${esc(task.title)}</strong>
         <span id="assign-current">${mode} · <b data-q="${position}">${quadrantNames()[position]}</b></span></div>
-        <button class="close" aria-label="${tr('取消', 'Cancel')}">${icon('close')}</button></header>
-      ${placementGrid(pinned ?? -1, auto)}
-    </section>`;
+         <button class="close" aria-label="${tr('取消', 'Cancel')}">${icon('close')}</button></header>
+       ${placementGrid(pinned ?? -1, auto)}
+     </section>`;
     if (current?.html === html) return;
+    const previousSection = dialog.querySelector<HTMLElement>('section');
+    const scroll = previousSection?.scrollTop ?? 0;
     const focus = dialog.querySelector<HTMLButtonElement>('button:focus')?.dataset.q;
     dialog.innerHTML = html;
+    const section = dialog.querySelector<HTMLElement>('section')!;
     if (!current) {
       current = { id, html, back: nt.ui.onBack(() => close(true)) };
       dialog.showModal();
+      // Autofocus on the selected destination is useful on a normal sheet, but on a
+      // very short viewport it would scroll the heading and close button away.
+      const selected = dialog.querySelector<HTMLButtonElement>('.quadrant-card[aria-current="true"]');
+      const short = section.scrollHeight > section.clientHeight && innerHeight < 520;
+      const first = short ? dialog.querySelector<HTMLButtonElement>('.close') : selected;
+      section.scrollTop = short ? 0 : Math.min(scroll, Math.max(0, section.scrollHeight - section.clientHeight));
+      first?.focus({preventScroll:true});
     } else {
       current.html = html;
-      dialog.querySelector<HTMLButtonElement>(focus ? `button[data-q="${focus}"]` : '.close')?.focus({preventScroll:true});
+      section.scrollTop = Math.min(scroll, Math.max(0, section.scrollHeight - section.clientHeight));
+      const next = dialog.querySelector<HTMLButtonElement>(focus ? `button[data-q="${focus}"]` : '.close');
+      next?.focus({preventScroll:true});
+      next?.scrollIntoView({block:'nearest'});
     }
   }
 

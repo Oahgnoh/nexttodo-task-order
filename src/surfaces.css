@@ -1,0 +1,14 @@
+/* Only floating content gets a solid backing. The iframe itself stays transparent.
+   Glass's container colour is a white veil (even in dark mode), not a panel colour. */
+:root {
+  --backing:var(--nt-surface);
+  --veil:var(--nt-surface-container,var(--backing));
+  --raised:linear-gradient(var(--veil),var(--veil)) var(--backing);
+  --sheet-radius:var(--nt-radius,16px);
+}
+:root[data-glass] {
+  --veil:var(--nt-surface-high,var(--nt-surface));
+  --sheet-radius:min(32px,calc(var(--nt-radius,24px) + 4px));
+}
+/* The app supplies the surrounding dialog, including the title and outer corners. */
+:root[data-glass][data-dialog] :is(.add-shell,#rules) {background:var(--raised)}

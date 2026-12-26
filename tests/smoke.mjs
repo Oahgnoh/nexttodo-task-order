@@ -6,6 +6,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import assert from 'node:assert/strict';
 import { setTimeout as wait } from 'node:timers/promises';
+import { checkAppearance } from './appearance.mjs';
 
 function mock() {
   const handlers = {};
@@ -76,6 +77,9 @@ function mock() {
         --nt-selection:#283d62;--nt-on-selection:#dce8ff;--nt-primary:#9ebfff;--nt-on-primary:#11264a;
         --nt-primary-container:#283d62;--nt-on-primary-container:#dce8ff;--nt-error:#ff9292;--nt-press:#ffffff12}
       body{margin:0;font-family:var(--nt-font);font-size:var(--nt-font-size);color:var(--nt-text);line-height:var(--nt-line-height)}
+      *{box-sizing:border-box;scrollbar-width:none}
+      button{min-height:40px;padding:0 20px;white-space:nowrap;border-radius:var(--nt-radius-button)}
+      input{min-height:48px}
       nt-card,nt-row{display:block}nt-row{padding:10px}nt-row [slot=sub],nt-card [slot=note]{display:block;font-size:13px}
     `;document.head.prepend(el);
   });
@@ -332,6 +336,7 @@ async function verify(){
   await new Promise((resolve,reject)=>{ws.onopen=resolve;ws.onerror=reject});
   await call('Page.enable');await call('Runtime.enable');
   await call('Page.addScriptToEvaluateOnNewDocument',{source:`(${mock.toString()})()`});
+  await checkAppearance({size,load,click,evaluate,settle,screenshot});
   await size(1150,760,2);await load('index','.panel');
   await checkHostTheme('.panel','rgb(255, 255, 255)','rgb(38, 43, 51)');
   assert.equal(await evaluate('document.querySelectorAll("canvas,aside,#search-panel,[data-act=theme],[data-act=list]").length'),0);

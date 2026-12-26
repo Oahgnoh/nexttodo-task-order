@@ -1,3 +1,5 @@
+@import './surfaces.css';
+
 /* NextTodo supplies the canvas, typography and a live palette for each iframe. */
 :is(#app,#assign,#finished) {
   --paper:var(--nt-group,var(--nt-surface-container,var(--nt-surface)));
@@ -14,13 +16,15 @@
 :is(#app,#assign,#finished) [data-q] {
   --tone:var(--muted);
   --tint:color-mix(in srgb,var(--tone) 12%,transparent);
-  --accent:color-mix(in srgb,var(--tone) 60%,var(--ink));
+  --accent:color-mix(in srgb,var(--tone) 40%,var(--ink));
 }
-:is(#app,#assign) [data-q="-1"] {--tone:var(--nt-primary)}
-:is(#app,#assign) [data-q="0"] {--tone:var(--nt-color-red,var(--nt-error))}
-:is(#app,#assign) [data-q="1"] {--tone:var(--nt-color-blue,var(--nt-chart-2,var(--nt-primary)))}
-:is(#app,#assign) [data-q="2"] {--tone:var(--nt-color-orange,var(--nt-warn))}
-:is(#app,#assign) [data-q="3"] {--tone:var(--nt-color-teal,var(--nt-success))}
+:is(#app,#assign,#finished) [data-q="-1"] {--tone:var(--nt-primary)}
+:is(#app,#assign,#finished) [data-q="0"] {--tone:var(--nt-color-red,var(--nt-error))}
+:is(#app,#assign,#finished) [data-q="1"] {--tone:var(--nt-color-blue,var(--nt-chart-2,var(--nt-primary)))}
+:is(#app,#assign,#finished) [data-q="2"] {--tone:var(--nt-color-orange,var(--nt-warn))}
+:is(#app,#assign,#finished) [data-q="3"] {--tone:var(--nt-color-teal,var(--nt-success))}
+:is(#assign,#finished,.add-shell) {--muted:color-mix(in srgb,var(--nt-text-variant) 72%,var(--nt-text))}
+:root[data-glass] :is(#assign,.add-shell) {--paper:var(--backing)}
 .io {
   display:block; flex:none; width:19px; height:19px; pointer-events:none;
   fill:none; stroke:currentColor; stroke-width:var(--nt-icon-stroke,1.85);
@@ -43,8 +47,8 @@
 .quadrant-card.is-selected {background:color-mix(in srgb,var(--tone) 15%,var(--paper)); box-shadow:inset 0 0 0 2px var(--accent)}
 .quadrant-card .glyph {background:none; width:22px; height:22px}
 .quadrant-card .glyph .io {width:100%; height:100%}
-.quadrant-copy {display:flex; min-width:0; flex:1; flex-direction:column; gap:3px; overflow-wrap:anywhere}
-.quadrant-copy strong {color:color-mix(in srgb,var(--tone) 48%,var(--ink)); font-size:.94em; font-weight:650; line-height:1.35}
+.quadrant-copy {display:flex; min-width:0; flex:1; flex-direction:column; gap:3px; white-space:normal; overflow-wrap:anywhere}
+.quadrant-copy strong {color:var(--accent); font-size:.94em; font-weight:650; line-height:1.35}
 .quadrant-copy small {color:color-mix(in srgb,var(--muted) 76%,var(--ink)); font-size:.78em; line-height:1.4}
 .quadrant-copy small[data-q] {color:var(--accent); font-weight:550}
 .is-selected .quadrant-copy strong {padding-inline-end:16px}
@@ -60,6 +64,11 @@
   .quadrant-card .glyph {width:17px; height:17px}
   .quadrant-card > .io {width:14px; right:5px}
   .quadrant-copy strong {font-size:.84em}
+}
+@container choices (max-width:17em) {
+  .quadrant-card {align-items:flex-start; padding-block:10px}
+  .quadrant-card .glyph {margin-top:2px}
+  .quadrant-copy small {margin-inline-start:-21px}
 }
 @media (hover:hover) {
   .quadrant-card:not(:disabled,.is-selected):hover {background:color-mix(in srgb,var(--tone) 15%,var(--paper)); box-shadow:inset 0 0 0 1px var(--accent)}

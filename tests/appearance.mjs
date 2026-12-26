@@ -1,0 +1,140 @@
+import assert from 'node:assert/strict';
+
+// Simulate the transparent layers and large corner radii exposed by NextTodo's Glass theme.
+// Use a patterned backing, not an account or a user's wallpaper.
+function glass(dark, blur) {
+  nt.context.theme={base:'glass',controls:'glass',dark};
+  const style=document.documentElement.style;
+  const tokens={
+    'surface':dark?'#15211e':'#edf7f2',
+    'surface-container':dark?'rgba(255,255,255,.08)':'rgba(255,255,255,.5)',
+    'surface-high':dark?'rgba(40,44,50,.82)':'rgba(255,255,255,.82)',
+    'group':dark?'rgba(30,36,40,.46)':'rgba(255,255,255,.46)',
+    'card-edge':'inset 0 0 0 .5px rgba(255,255,255,.25),0 10px 30px -12px rgba(0,0,0,.3)',
+    'card-backdrop':blur?'blur(16px) saturate(1.4)':'none',
+    'radius':'24px','radius-button':'20px','radius-small':'10px','space':'16px','card-margin':'16px',
+  };
+  for (const [key,value] of Object.entries(tokens)) style.setProperty('--nt-'+key,value);
+  style.backgroundImage=dark?'linear-gradient(115deg,#111f2e,#524958,#173634)':'linear-gradient(120deg,#bbd4e1,#ecf5d7,#efcdd4)';
+  return fire('context');
+}
+
+function inspectSurface(selector) {
+  const el=document.querySelector(selector), s=getComputedStyle(el);
+  const rgba=color=>{
+    const ctx=document.createElement('canvas').getContext('2d');
+    ctx.fillStyle=color;ctx.fillRect(0,0,1,1);
+    return Array.from(ctx.getImageData(0,0,1,1).data);
+  };
+  const box=el.getBoundingClientRect();
+  return {alpha:rgba(s.backgroundColor)[3],radius:parseFloat(s.borderTopLeftRadius),
+    bottomRadius:parseFloat(s.borderBottomRightRadius),overflow:s.overflowX,
+    fits:box.left>=-1 && box.right<=innerWidth+1 && box.bottom<=innerHeight+1 && el.scrollWidth<=el.clientWidth+1};
+}
+
+// Composite each colour on the actual backing before measuring the WCAG text contrast.
+function minContrast(selector) {
+  const canvas=document.createElement('canvas');canvas.width=canvas.height=1;
+  const ctx=canvas.getContext('2d');
+  const light=()=>{
+    const [r,g,b]=[...ctx.getImageData(0,0,1,1).data].map(c=>{
+      const v=c/255;return v<=.04045?v/12.92:((v+.055)/1.055)**2.4;
+    });
+    return .2126*r+.7152*g+.0722*b;
+  };
+  const paint=color=>{ctx.fillStyle=color;ctx.fillRect(0,0,1,1)};
+  const matches=document.querySelectorAll(selector);
+  if (!matches.length) throw Error('No text for contrast check: '+selector);
+  return Math.min(...Array.from(matches,el=>{
+    const dialog=el.closest('dialog,.add-shell');
+    const css=getComputedStyle(dialog);
+    paint(css.backgroundColor);paint(css.getPropertyValue('--nt-surface-high'));
+    const card=el.closest('.quadrant-card');
+    if(card) paint(getComputedStyle(card).backgroundColor);
+    const bg=light();paint(getComputedStyle(el).color);const fg=light();
+    return (Math.max(fg,bg)+.05)/(Math.min(fg,bg)+.05);
+  }));
+}
+
+export async function checkAppearance({size,load,click,evaluate,settle,screenshot}) {
+  const theme=async (dark,blur=true)=>{await evaluate(`(${glass})(${dark},${blur})`);await settle()};
+  const surface=selector=>evaluate(`(${inspectSurface})(${JSON.stringify(selector)})`);
+  const contrast=async selector=>{
+    const ratio=await evaluate(`(${minContrast})(${JSON.stringify(selector)})`);
+    console.log('Glass minimum text contrast:',selector,ratio.toFixed(2));
+    assert.ok(ratio>=4.5,selector);
+  };
+  await size(390,740);await load('index','.panel');await theme(true);
+  await click('.panel .move');
+  const panel=await surface('.panel'), picker=await surface('#assign');
+  console.log('Glass: card and assignment dialog',panel,picker);
+  await screenshot('glass-assign');
+  assert.equal(picker.alpha,255,'task rows must not show through the assignment sheet');
+  assert.equal(panel.radius,24);assert.ok(panel.alpha<255 && panel.alpha>0);
+  assert.equal(panel.overflow,'clip');
+  assert.ok(picker.fits && picker.radius>=24 && !picker.bottomRadius);
+  for (const dark of [true,false]) {
+    await theme(dark);
+    await contrast('#assign-label,#assign-task,#assign-current,#assign-current b,#assign .quadrant-copy > *');
+    assert.ok(await evaluate(`(() => { const r=s=>document.querySelector(s).getBoundingClientRect(), b=r('#assign .close'), i=r('#assign .close svg');
+      return Math.abs(b.x+b.width/2-i.x-i.width/2)<1 && Math.abs(b.y+b.height/2-i.y-i.height/2)<1;
+    })()`));
+  }
+  assert.equal((await surface('.tile:first-child')).radius,19);
+  await click('#assign .close');
+  await size(320,290);await click('.panel .move');await settle();
+  assert.equal(await evaluate('document.querySelector("#assign section").scrollTop'),0);
+  assert.ok(await evaluate(`(() => {const r=document.querySelector('#assign .close').getBoundingClientRect();return r.top>=0&&r.bottom<=innerHeight+1})()`));
+  await click('#assign .close');await size(390,740);
+  await size(320,640);await evaluate(`document.body.style.fontSize='20px';nt.context.language='en';fire('context')`);await settle();
+  const clipped=await evaluate(`[...document.querySelectorAll('.top,.controls button,.ranges,.tile,.tile .title')]
+    .filter(el=>el.clientWidth+1<el.scrollWidth).map(el=>el.className+': '+el.textContent.trim())`);
+  assert.deepEqual(clipped,[]);
+  await evaluate(`document.body.style.fontSize='';nt.context.language='zh';fire('context')`);await size(390,740);
+  await click('.progress');
+  await evaluate(`fixture.tasks[11].title='很长的完成记录'.repeat(25);fire('data')`);await settle();
+  for (const dark of [true,false]) {
+    await theme(dark,false);
+    const daily=await surface('#finished');
+    assert.ok(daily.fits && daily.alpha===255);
+    await contrast('#finished small,#finished h3,#finished bdi');
+    assert.ok(await evaluate(`document.querySelector('.finished-list').scrollWidth<=document.querySelector('.finished-list').clientWidth+1`));
+    assert.ok(await evaluate(`(() => {const list=document.querySelector('.finished-list');list.scrollTop=list.scrollHeight;const last=list.querySelector('button[data-id="t12"]');const r=last.getBoundingClientRect(),l=list.getBoundingClientRect();return r.bottom<=l.bottom+1&&r.top>=l.top-1})()`));
+    assert.equal(await evaluate(`new Set([...document.querySelectorAll('.finished-list h3')].map(h=>getComputedStyle(h).color)).size`),2);
+  }
+  await screenshot('glass-finished');await click('#finished .close');
+  await evaluate(`fixture.tasks.push(...Array.from({length:30},(_,i)=>({...fixture.tasks[0],id:'long'+i})));fire('data')`);
+  await evaluate('scrollTo(0,500)');await settle();
+  assert.equal((await surface('.tiles.stuck')).alpha,255);
+  await size(1060,760);await click('.panel[data-q="0"] [data-act=zoom]');
+  await evaluate('scrollTo(0,600)');await settle();
+  assert.equal((await surface('.single header')).alpha,255);
+  assert.equal(await evaluate(`document.querySelector('.single header').getBoundingClientRect().top`),0);
+  assert.ok(await evaluate(`(() => {const rect=s=>document.querySelector(s).getBoundingClientRect();
+    return Math.abs(rect('.single header').width-rect('.single .panel').width)<1;})()`));
+  await click('.progress');await theme(true);
+  const desk=await surface('#finished');assert.ok(desk.fits && desk.radius===desk.bottomRadius && desk.alpha===255);
+  await click('#finished .close');await click('.row .move');
+  await size(320,290);await evaluate(`document.body.style.fontSize='20px';nt.context.language='en';fire('context')`);await settle();
+  assert.ok((await surface('#assign')).fits);
+  assert.ok(await evaluate(`Array.from(document.querySelectorAll('#assign button')).every(b=>b.scrollWidth<=b.clientWidth+1)`));
+  assert.ok(await evaluate(`(() => {const section=document.querySelector('#assign section');section.scrollTop=section.scrollHeight;
+    const b=document.querySelector('#assign button[data-q="4"]'),r=b.getBoundingClientRect();return b.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));})()`));
+  await size(320,600);
+  for (const [page,target,layer] of [['add','#task-title','.add-shell'],['settings','#toggle','#rules']]) {
+    await load(page,target);
+    for (const dark of [true,false]) {
+      await theme(dark);
+      assert.equal((await surface(layer)).alpha,255);
+      if(page==='add') await contrast('.add-shell .quadrant-copy > *,.placement,.selection-label,.row-action bdi');
+      assert.ok(await evaluate(`document.documentElement.scrollWidth<=innerWidth`));
+    }
+    await screenshot('glass-'+page);
+    if(page==='settings') {
+      await evaluate(`nt.context.place='settings';fire('context')`);await settle();
+      assert.equal((await surface('#rules')).alpha,0,'embedded settings must retain the host background');
+    }
+    await evaluate(`nt.context.theme.base='plain';document.documentElement.style.cssText='';fire('context')`);await settle();
+    assert.equal((await surface(layer)).alpha,0);
+  }
+}
