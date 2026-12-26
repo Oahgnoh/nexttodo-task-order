@@ -1,8 +1,7 @@
 # Task Order
 
-Task Order sorts existing NextTodo tasks into four quadrants by importance and urgency. Stars mean important; overdue tasks and those due today are urgent by default.
-Drag to pin a task without changing its star, due date or folder. On phones use the control on the right of each row.
-Read access builds the view. Write access is used to add, complete or reopen tasks. No external network access.
+Task Order helps you decide what to do first by sorting tasks into four quadrants. A star marks a task as important. By default, tasks due today or overdue are urgent, and unstarred tasks without a due date go to the Inbox.
+When plans change, drag a task on desktop or tap a quadrant on your phone to adjust its priority without changing its star, due date or folder. Open Done today to review what you finished in each quadrant.
 
 ## How to use
 
@@ -28,3 +27,4 @@ If you have Priority Quadrants 0.1.0, keep it installed for now. NextTodo may tr
 
 - Read tasks and folders to display tasks, filter folders and calculate progress within the granted scope.
 - Write tasks when you add, complete or reopen one. Changing quadrants writes only to this plugin's own storage.
+- Task Order does not request network access or connect to external websites.
