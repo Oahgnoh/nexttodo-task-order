@@ -10,6 +10,7 @@ const app = document.querySelector<HTMLElement>("#app .add-shell");
 const state: {
   language: "zh" | "en";
   title: string;
+  titleInvalid: boolean;
   q: number;
   folder: string | null;
   folderLabel: string;
@@ -20,9 +21,11 @@ const state: {
   folderPending: boolean;
   createdId: string | null;
   createdQ: number | null;
+  classificationPending: boolean;
 } = {
   language: "zh",
   title: "",
+  titleInvalid: false,
   q: -1,
   folder: null,
   folderLabel: "",
@@ -33,8 +36,11 @@ const state: {
   folderPending: false,
   createdId: null,
   createdQ: null,
+  classificationPending: false,
 };
 let folderRequest = 0;
+let dateRequest = 0;
+let timeRequest = 0;
 let rules = readRules(null);
 
 function destination() {
@@ -75,13 +81,14 @@ function render(focus?: string): void {
   const dateLabel = state.date || t("未设置", "Not set");
   const timeLabel = state.time || (state.date ? t("未设置", "Not set") : t("请先选择日期", "Choose a date first"));
   const saveLabel = state.submitting ? t("正在添加…", "Adding…")
+    : state.classificationPending ? t("重试保存", "Retry save")
     : state.createdId ? t("重试关闭", "Retry close") : t("添加事项", "Add task");
   const error = app.dataset.error || "";
   app.innerHTML = `${symbols}
     <section class="add-content">
       <div class="field title-field">
         <label class="sr-only" for="task-title">${t("事项标题", "Task title")}</label>
-        <input id="task-title" data-testid="task-title" autocomplete="off" maxlength="200" enterkeyhint="done" placeholder="${t("要做什么？", "What needs doing?")}" value="${esc(state.title)}" />
+        <input id="task-title" data-testid="task-title" autocomplete="off" maxlength="200" enterkeyhint="done" aria-invalid="${state.titleInvalid}" aria-describedby="add-error" placeholder="${t("要做什么？", "What needs doing?")}" value="${esc(state.title)}" />
         <button type="button" class="star-button ${state.starred ? "is-on" : ""}" data-testid="star-toggle" aria-pressed="${state.starred}" title="${t("标星", "Star task")}">${icon("star")}<span class="sr-only">${t("标星", "Star task")}</span></button>
       </div>
       <section class="section" aria-labelledby="quadrant-label">
@@ -109,7 +116,7 @@ function render(focus?: string): void {
         </div>
       </section>
     </section>
-    <p class="error" data-testid="error" role="alert" ${error ? "" : "hidden"}>${error ? `${icon("alert")}<span>${esc(error)}</span>` : ""}</p>
+    <p id="add-error" class="error" data-testid="error" role="alert" ${error ? "" : "hidden"}>${error ? `${icon("alert")}<span>${esc(error)}</span>` : ""}</p>
     <footer class="actions"><button type="button" class="secondary" data-testid="cancel">${t("取消", "Cancel")}</button><button type="button" class="primary" data-testid="save" ${state.submitting || state.folderPending ? "disabled aria-busy=\"true\"" : ""}>${saveLabel}</button></footer>`;
   app.querySelector('.add-content')!.scrollTop = scrollTop;
   bind();
@@ -125,7 +132,9 @@ function render(focus?: string): void {
     const date = state.date;
     field.title = date;
     void nt.format.date(date).then(text => {
-      if (field.isConnected) field.textContent = date === localDay() ? `${t('今天','Today')} · ${text}` : text;
+      if (field.isConnected && state.date === date) {
+        field.textContent = date === localDay() ? `${t('今天','Today')} · ${text}` : text;
+      }
     }).catch(() => {}); // Keep the ISO date if the host formatter is unavailable.
   }
   if (focus && !state.submitting && !state.folderPending) {
@@ -135,10 +144,10 @@ function render(focus?: string): void {
   }
 }
 
-function setError(message: string): void {
+function setError(message: string, focus?: string): void {
   if (!app) return;
   app.dataset.error = message;
-  render();
+  render(focus);
 }
 
 async function toast(message: string): Promise<void> {
@@ -171,16 +180,16 @@ async function submit(): Promise<void> {
   const input = document.querySelector<HTMLInputElement>("#task-title");
   state.title = input?.value.trim() ?? state.title.trim();
   if (!state.title) {
-    setError(t("请先填写事项标题。", "Enter a task title first."));
-    document.querySelector('#task-title')?.setAttribute('aria-invalid','true');
-    document.querySelector<HTMLInputElement>("#task-title")?.focus();
+    state.titleInvalid = true;
+    setError(t("请先填写事项标题。", "Enter a task title first."), 'task-title');
     return;
   }
   if ([...state.title].length > 200) {
-    setError(t("标题不能超过 200 个字。", "The title must be 200 characters or fewer."));
-    document.querySelector<HTMLInputElement>("#task-title")?.focus();
+    state.titleInvalid = true;
+    setError(t("标题不能超过 200 个字。", "The title must be 200 characters or fewer."), 'task-title');
     return;
   }
+  state.titleInvalid = false;
   state.submitting = true;
   if (app) delete app.dataset.error;
   render();
@@ -189,50 +198,54 @@ async function submit(): Promise<void> {
     await nt.apply([createOp(id)]);
   } catch (error) {
     state.submitting = false;
-    setError(errorText(error, "create"));
+    setError(errorText(error, "create"), 'save');
     await toast(errorText(error, "create"));
     return;
   }
   state.createdId = id;
   const finalQ = state.q === -1 ? -1 : state.q;
   state.createdQ = finalQ;
+  state.classificationPending = false;
   if (state.q >= 0) {
     try {
       await nt.storage.set(`q:${id}`, state.q);
     } catch (error) {
       state.submitting = false;
-      state.createdQ = -1;
+      state.createdQ = state.q;
+      state.classificationPending = true;
       const message = errorText(error, "classify");
+      setError(message, 'save');
       await toast(message);
-      try {
-        await nt.ui.close({ id, q: -1 });
-      } catch {
-        setError(t("事项已创建，但窗口尚未关闭。点击“重试关闭”。", "Task created, but the dialog is still open. Click “Retry close”."));
-      }
       return;
     }
   }
-  try {
-    await nt.ui.close({ id, q: finalQ });
-  } catch (error) {
-    state.submitting = false;
-    const message = t("事项已添加，但窗口尚未关闭。点击“重试关闭”。", "Task added, but the dialog is still open. Click “Retry close”.");
-    setError(message);
-    await toast(message);
-  }
+  state.submitting = false;
+  await closeCreated();
 }
 
 async function closeCreated(): Promise<void> {
   if (!state.createdId || state.submitting) return;
   state.submitting = true;
   if (app) delete app.dataset.error;
-  render();
+  render('save');
+  if (state.classificationPending && state.createdQ !== null && state.createdQ >= 0) {
+    try {
+      await nt.storage.set(`q:${state.createdId}`, state.createdQ);
+      state.classificationPending = false;
+    } catch (error) {
+      state.submitting = false;
+      const message = errorText(error, "classify");
+      setError(message, 'save');
+      await toast(message);
+      return;
+    }
+  }
   try {
     await nt.ui.close({ id: state.createdId, q: state.createdQ ?? -1 });
   } catch {
     state.submitting = false;
     const message = t("事项已添加，但窗口尚未关闭。点击“重试关闭”。", "Task added, but the dialog is still open. Click “Retry close”.");
-    setError(message);
+    setError(message, 'save');
     await toast(message);
   }
 }
@@ -261,27 +274,33 @@ async function pickFolder(): Promise<void> {
 }
 
 async function pickDate(): Promise<void> {
+  const request = ++dateRequest;
   try {
     const date = await nt.ui.pickDate();
-    if (date === null) return;
+    if (request !== dateRequest || date === null) return;
+    ++timeRequest;
     state.date = normalizeDate(date);
     if (!state.date) state.time = "";
     if (app) delete app.dataset.error;
     render('date-pick');
   } catch {
+    if (request !== dateRequest) return;
     setError(t("无法选择截止日期，请稍后再试。", "Could not choose a due date. Please try again."));
   }
 }
 
 async function pickTime(target: Element): Promise<void> {
   if (!state.date) return;
+  const request = ++timeRequest;
+  const date = state.date;
   try {
     const time = await nt.ui.pickTime({ at: target, value: state.time || undefined, optional: true });
-    if (time === null) return;
+    if (request !== timeRequest || state.date !== date || time === null) return;
     state.time = time;
     if (app) delete app.dataset.error;
     render('time-pick');
   } catch {
+    if (request !== timeRequest || state.date !== date) return;
     setError(t("无法选择截止时间，请稍后再试。", "Could not choose a due time. Please try again."));
   }
 }
@@ -290,8 +309,9 @@ function bind(): void {
   const input = document.querySelector<HTMLInputElement>("#task-title");
   input?.addEventListener("input", () => {
     state.title = input.value;
-    if (input.hasAttribute('aria-invalid') && state.title.trim()) {
-      input.removeAttribute('aria-invalid');
+    if (state.titleInvalid && state.title.trim() && [...state.title].length <= 200) {
+      state.titleInvalid = false;
+      input.setAttribute('aria-invalid', 'false');
       if (app) delete app.dataset.error;
       document.querySelector<HTMLElement>('.error')!.hidden = true;
     }
@@ -328,10 +348,14 @@ function bind(): void {
   document.querySelector<HTMLElement>("[data-testid=folder-pick]")?.addEventListener("click", () => void pickFolder());
   document.querySelector<HTMLElement>("[data-testid=folder-clear]")?.addEventListener("click", () => { if (!state.folder) return; state.folder = null; state.folderLabel = ""; render('folder-pick'); });
   document.querySelector<HTMLElement>("[data-testid=date-pick]")?.addEventListener("click", () => void pickDate());
-  document.querySelector<HTMLElement>("[data-testid=date-clear]")?.addEventListener("click", () => { state.date = ""; state.time = ""; render('date-pick'); });
+  document.querySelector<HTMLElement>("[data-testid=date-clear]")?.addEventListener("click", () => {
+    ++dateRequest; ++timeRequest; state.date = ""; state.time = ""; render('date-pick');
+  });
   const timeButton = document.querySelector<HTMLElement>("[data-testid=time-pick]");
   timeButton?.addEventListener("click", () => void pickTime(timeButton));
-  document.querySelector<HTMLElement>("[data-testid=time-clear]")?.addEventListener("click", () => { state.time = ""; render('time-pick'); });
+  document.querySelector<HTMLElement>("[data-testid=time-clear]")?.addEventListener("click", () => {
+    ++timeRequest; state.time = ""; render('time-pick');
+  });
   document.querySelector<HTMLElement>("[data-testid=save]")?.addEventListener("click", () => void submit());
   document.querySelector<HTMLElement>("[data-testid=cancel]")?.addEventListener("click", () => void nt.ui.close());
 }

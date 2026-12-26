@@ -36,6 +36,7 @@ export function navigateChoices(event: KeyboardEvent, current: HTMLButtonElement
   event.preventDefault();
   const target = buttons[(next + buttons.length) % buttons.length];
   target.focus({preventScroll:select});
+  target.scrollIntoView({block:'nearest'});
   if (select) target.click();
 }
 

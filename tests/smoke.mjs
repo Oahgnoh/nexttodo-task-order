@@ -562,7 +562,11 @@ async function verify(){
   assert.equal(await evaluate('document.querySelector(`[data-testid="task-title"]`).disabled'),true);
   await click('[data-testid="save"]');assert.equal(await evaluate('log.close.at(-1).q'),1);
   await size(650,790);await load('add','#task-title');await evaluate(`window.noSpace=true;document.querySelector('#task-title').value='partial'`);await click('[data-testid="save"]');
-  assert.equal(await evaluate('log.ops.length'),1);assert.equal(await evaluate('log.close.at(-1)?.q'),-1);
+  assert.equal(await evaluate('log.ops.length'),1);
+  assert.match(await evaluate('document.querySelector(`[data-testid="save"]`).textContent'),/重试保存/);
+  assert.match(await evaluate('document.querySelector(`[data-testid="error"]`).textContent'),/保存象限分类失败/);
+  await evaluate('window.noSpace=false');await click('[data-testid="save"]');
+  assert.equal(await evaluate('log.close.at(-1)?.q'),1);assert.equal(await evaluate('memory.get("q:new-task")'),1);
   await checkAssignment();
   assert.deepEqual(errors,[]);
   console.log('PASS: built pages / mock host, quadrant picker, consecutive assignments, drag, undo, progress, filters, permissions, 300 rows, empty, settings, add and partial failure');
