@@ -13,13 +13,19 @@ export function readRules(value: unknown): Rules {
   };
 }
 
-export async function readBoard(host: Pick<Nt, 'data' | 'storage'>) {
+export async function readBoard(host: Pick<Nt, 'data' | 'storage'>, cached?: ReadonlyMap<string, Q>) {
   const [data, keys, settings] = await Promise.all([
     host.data(), host.storage.keys(), host.storage.get(ruleKey),
   ]);
   const stored = new Set(keys);
-  const ids = data.tasks.filter(t => stored.has(keyFor(t.id))).map(t => t.id);
+  const ids: string[] = [];
   const pinned = new Map<string, Q>();
+  for (const { id } of data.tasks) {
+    if (!stored.has(keyFor(id))) continue;
+    const previous = cached?.get(id);
+    if (previous === undefined) ids.push(id);
+    else pinned.set(id, previous);
+  }
   // Bound outstanding iframe calls. Don't erase missing IDs: a permission scope can hide a task.
   for (let i = 0; i < ids.length; i += 16) {
     await Promise.all(ids.slice(i, i + 16).map(async id => {

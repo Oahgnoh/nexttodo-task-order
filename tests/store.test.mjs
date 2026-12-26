@@ -19,6 +19,32 @@ test('pinning only touches the selected task key; clearing restores automation',
   assert.deepEqual(snapshot.tasks[0], {id:'a',starred:true,due:{date:'2031-01-01'}});
 });
 
+test('local refresh reuses pins, checks changed keys and drops removed or inaccessible IDs', async () => {
+  const tasks = Array.from({length:150}, (_,i) => ({id:`a${i}`}));
+  const store = new Map(tasks.map(({id}) => ['q:'+id,0]));
+  const reads = [];
+  const host = {data:async()=>({tasks}),storage:{keys:async()=>[...store.keys()],get:async key=>{
+    if(key.startsWith('q:')) reads.push(key);
+    return store.get(key);
+  }}};
+  const {pinned} = await readBoard(host);
+  assert.equal(reads.length,150);
+  reads.length = 0;
+  const reuse = new Map(pinned);
+  reuse.delete('a3'); store.set('q:a3',2);
+  store.delete('q:a4'); tasks.pop();
+  store.set('q:new',4); tasks.push({id:'new'});
+  const next = await readBoard(host,reuse);
+  assert.deepEqual(reads,['q:a3','q:new']);
+  assert.equal(next.pinned.get('a3'),2);
+  assert.equal(next.pinned.get('new'),4);
+  assert.equal(next.pinned.has('a4'),false);
+  assert.equal(next.pinned.has('a149'),false);
+  assert.equal(pinned.get('a3'),0);
+  store.set('q:a9',1);
+  assert.equal((await readBoard(host)).pinned.get('a9'),1);
+});
+
 test('rules have bounded defaults and a real false value survives loading', () => {
   assert.deepEqual(readRules(undefined), {days:1,undatedInbox:true});
   assert.deepEqual(readRules({days:3,undatedInbox:false}), {days:3,undatedInbox:false});

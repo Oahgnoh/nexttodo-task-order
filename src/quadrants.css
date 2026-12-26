@@ -1,5 +1,5 @@
 /* NextTodo supplies the canvas, typography and a live palette for each iframe. */
-:is(#app,#assign) {
+:is(#app,#assign,#finished) {
   --paper:var(--nt-group,var(--nt-surface-container,var(--nt-surface)));
   --soft:var(--nt-surface-high);
   --ink:var(--nt-text);
@@ -11,7 +11,7 @@
   --rule:color-mix(in srgb,var(--nt-outline-variant) 68%,transparent);
   color:var(--ink);
 }
-:is(#app,#assign) [data-q] {
+:is(#app,#assign,#finished) [data-q] {
   --tone:var(--muted);
   --tint:color-mix(in srgb,var(--tone) 12%,transparent);
   --accent:color-mix(in srgb,var(--tone) 60%,var(--ink));

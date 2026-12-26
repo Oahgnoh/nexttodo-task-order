@@ -28,6 +28,12 @@ test("stable headless selectors are present", () => {
   assert.match(choices, /data-testid="quadrant-\$\{auto \? 'auto' : q\}"/);
 });
 
+test("Inbox is an explicit placement when passed by the host", () => {
+  assert.match(source, /state\.q = normalizeQ\(input\.q\)/);
+  assert.match(source, /Number\.isInteger\(q\) && q >= -1 && q <= 4 \? q : -1/);
+  assert.match(choices, /\[0, 1, 2, 3, -1, 4\]/);
+});
+
 test("submit uses one task.create and guards duplicate creation", () => {
   assert.match(source, /Extract<PluginOp, \{ op: "task\.create" \}>/);
   assert.match(source, /const id = nt\.id\(\);/);
@@ -75,4 +81,14 @@ test("styles use host theme variables and responsive layout", () => {
   assert.match(css, /@media \(max-width: 430px\)/);
   assert.match(css, /@media \(min-width: 600px\)/);
   assert.doesNotMatch(css, /#[0-9a-f]{3,8}/i);
+});
+
+test("the keyboard reduces the scrollable form rather than hiding the actions", () => {
+  assert.match(html, /interactive-widget=resizes-content/);
+  assert.match(source, /window\.visualViewport/);
+  assert.match(source, /viewport\.addEventListener\(['"]resize['"]/);
+  assert.match(css, /\.add-shell\s*\{[^}]*max-height:\s*var\(--visible-height, 100dvh\)/);
+  assert.match(css, /\.add-content\s*\{[^}]*overflow-y:\s*auto/);
+  assert.match(css, /\.actions\s*\{[^}]*flex:\s*none/);
+  assert.match(css, /env\(safe-area-inset-bottom\)/);
 });

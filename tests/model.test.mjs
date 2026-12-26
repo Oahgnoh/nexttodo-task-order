@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { assign, group, isCollapsed, localDay } from "../src/model.ts";
+import { assign, group, collapsedLimit, overviewLimit, localDay } from "../src/model.ts";
 
 const TODAY = "2026-12-26";
 const base = {
@@ -54,12 +54,13 @@ test("localDay uses local calendar components", () => {
   assert.equal(localDay(date), "2026-12-26");
 });
 
-test("collapsed buckets reveal the row after the desktop and inbox cutoffs", () => {
-  assert.equal(isCollapsed(9, 0, null), false);
-  assert.equal(isCollapsed(10, 0, null), true);
-  assert.equal(isCollapsed(5, 4, null), false);
-  assert.equal(isCollapsed(6, 4, null), true);
-  assert.equal(isCollapsed(10, 0, 0), false);
+test("overview reserves space for both rows, adapts to density and respects larger fonts", () => {
+  assert.equal(overviewLimit(360, false, 16), 1);
+  assert.equal(overviewLimit(760, false, 16), 3);
+  assert.ok(overviewLimit(760, true, 16) > 3);
+  assert.ok(overviewLimit(760, false, 22) < 3);
+  assert.ok(overviewLimit(1100, false, 16) > 3);
+  assert.equal(overviewLimit(2000, true, 16), 10);
 });
 
 test("the 11th quadrant row and 7th inbox row are recognized as collapsed", () => {
@@ -72,8 +73,8 @@ test("the 11th quadrant row and 7th inbox row are recognized as collapsed", () =
   const inboxIndex = result.groups[4].findIndex((task) => task.id === "inbox-6");
   assert.equal(planIndex, 10);
   assert.equal(inboxIndex, 6);
-  assert.equal(isCollapsed(planIndex, 3, null), true);
-  assert.equal(isCollapsed(inboxIndex, 4, null), true);
+  assert.ok(planIndex >= collapsedLimit(3, 10));
+  assert.ok(inboxIndex >= collapsedLimit(4, 10));
 });
 
 test("assign maps importance, urgency, and undated inbox", () => {
@@ -113,7 +114,7 @@ test("group filters, classifies, counts, and excludes old completed rows", () =>
   const result = group(data(tasks, folders), new Map(), criteria({ done: true }), TODAY);
   assert.deepEqual(result.groups.map(ids), [["q0"], ["q1"], ["q2", "done-today"], ["q3", "waiting"], ["q4"]]);
   assert.deepEqual(result.counts, [1, 1, 1, 2, 1]);
-  assert.equal(result.total, 6);
+  assert.equal(result.total, 7);
   assert.equal(result.completed, 1);
   const hidden = group(data(tasks, folders), new Map(), criteria(), TODAY);
   assert.equal(hidden.completed, 1);
@@ -134,8 +135,28 @@ test("completed completion records use the selected day and overrides win", () =
     TODAY,
   );
   assert.deepEqual(result.groups.map(ids), [["override-zero"], [], ["record-done"], [], ["override-four"]]);
-  assert.equal(result.total, 2);
+  assert.equal(result.total, 3);
   assert.equal(result.completed, 1);
+});
+
+test("the daily list counts each finished task once, including Inbox, independently of board filters", () => {
+  const done = { status: 'done', done_at: new Date(2026, 11, 26, 9).getTime() };
+  const tasks = [item('inbox', done), item('pinned', {...done, starred:true}),
+    item('open', {starred:true}), item('hidden', {...done, folder_id:'private'}),
+    item('old', {status:'done'}), item('paused', {...done, paused:true}),
+    item('repeat', {completions:{count:1, last:TODAY}})];
+  const snapshot = data(tasks, [{id:'private',plugin:{access:'hidden'}}],
+    ['inbox','pinned','repeat'].map(task_id => ({task_id,done:TODAY})));
+  const pins = new Map([['pinned',4]]);
+  const all = group(snapshot, pins, criteria({done:true}), TODAY);
+  assert.deepEqual(ids(all.groups[4]), ['repeat','inbox','pinned']);
+  assert.deepEqual(all.finished.map(ids), [[],[],[],[],['inbox','pinned']]);
+  assert.deepEqual([all.todayCount, all.allTotal, all.completed, all.total], [2,4,2,4]);
+  const filtered = group(snapshot, pins, criteria({starOnly:true}), TODAY);
+  assert.deepEqual(filtered.finished, all.finished);
+  assert.deepEqual([filtered.todayCount, filtered.allTotal, filtered.completed, filtered.total], [2,4,1,2]);
+  const empty = group(snapshot, pins, criteria({range:'today'}), TODAY);
+  assert.deepEqual([empty.todayCount, empty.total], [2,0]);
 });
 
 test("folder scope includes descendants, root is direct-only, and hidden descendants stay excluded", () => {

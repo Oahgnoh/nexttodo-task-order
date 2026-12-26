@@ -12,14 +12,15 @@ export type Criteria = {
   undatedInbox: boolean;
 };
 
-/** Number of rows shown before a collapsed bucket offers an expand action. */
-export function collapsedLimit(q: Q): number {
-  return q === 4 ? 6 : 10;
+/** Reserve the toolbar, board gap and two sets of headers and expand controls. */
+export function overviewLimit(height: number, compact: boolean, fontSize: number): number {
+  const row = compact ? 46 : Math.max(61, Math.ceil(19 + 2.57 * fontSize));
+  const available = (height - 108) / 2 - Math.max(114, 72 + 2.6 * fontSize);
+  return Math.max(1, Math.min(10, Math.floor(available / row)));
 }
 
-/** Whether an item index is hidden by the default collapsed view. */
-export function isCollapsed(index: number, q: Q, selection: Q | null): boolean {
-  return selection !== q && index >= collapsedLimit(q);
+export function collapsedLimit(q: Q, overview: number): number {
+  return q === 4 ? 6 : overview;
 }
 
 const DAY_MS = 86_400_000;
@@ -180,8 +181,9 @@ export function group(
   overrides: ReadonlyMap<string, Q>,
   criteria: Criteria,
   today: string,
-): { groups: Item[][]; counts: number[]; total: number; completed: number } {
+) {
   const groups: Item[][] = [[], [], [], [], []];
+  const finished: Item[][] = [[], [], [], [], []];
   const counts = [0, 0, 0, 0, 0];
   const hidden = hiddenFolderIds(data);
   const scope = folderScope(data, criteria.folder);
@@ -194,29 +196,31 @@ export function group(
   const order = new Map<string, number>();
   (data.tasks ?? []).forEach((item, index) => order.set(item.id, index));
 
-  let total = 0, completed = 0;
+  let total = 0, completed = 0, todayCount = 0, allTotal = 0;
   for (const item of data.tasks ?? []) {
     if (item.dropped || item.status === "dropped" || item.paused || item.status === "paused") continue;
     if (item.folder_id !== null && hidden.has(item.folder_id)) continue;
-    if (!inFolder(item, criteria.folder, scope)) continue;
     const done = isDone(item);
     if (done && !doneToday(item, today, completionDays)) continue;
-    if (criteria.starOnly && item.starred !== true) continue;
-    if (!rangeMatches(item, criteria, today)) continue;
-
     const override = overrides.get(item.id);
     const q: Q = override !== undefined && override >= 0 && override <= 4 && Number.isInteger(override)
       ? override
       : assign(item, today, criteria.days, criteria.undatedInbox);
-    // Hiding the finished rows must not reset the progress ring.
-    if (q !== 4) {
-      total++;
-      if (done) completed++;
+    // The daily list includes the Inbox and ignores presentation filters, never access rules.
+    allTotal++;
+    if (done) {
+      finished[q].push(item);
+      todayCount++;
     }
+    if (!inFolder(item, criteria.folder, scope)) continue;
+    if (criteria.starOnly && item.starred !== true) continue;
+    if (!rangeMatches(item, criteria, today)) continue;
+    total++;
+    if (done) completed++;
     if (!done || criteria.done) groups[q].push(item);
     if (!done) counts[q] += 1;
   }
 
   for (const bucket of groups) bucket.sort((a, b) => compareItems(a, b, criteria.sort, order));
-  return { groups, counts, total, completed };
+  return { groups, counts, total, completed, finished, todayCount, allTotal };
 }

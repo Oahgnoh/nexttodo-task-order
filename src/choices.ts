@@ -6,13 +6,15 @@ import { quadrantHints, quadrantNames, tr } from './shared';
 export function placementGrid(selected: number, automatic?: Q) {
   const moving = automatic !== undefined;
   const names = quadrantNames();
-  const hints = quadrantHints();
+  const autoName = moving && selected !== -1 ? tr('恢复自动分类', 'Restore automatic') : tr('自动分类', 'Automatic');
+  const hints = [...quadrantHints(), moving && selected === 4 ? tr('已固定', 'Pinned') : tr('固定在待分配', 'Pin to Inbox')];
+  // When automatic is checked, choosing the same destination still creates a pin.
+  if (moving && selected === -1) hints[automatic] = tr('选择后固定在此', 'Pin here');
   const card = (q: Q | -1) => {
     const active = selected === q;
     const auto = q === -1;
-    const name = auto ? tr('自动分类', 'Automatic') : names[q];
-    const hint = auto ? (moving ? names[automatic] : tr('按标星和截止日期', 'Star and due date'))
-      : q === 4 ? tr('固定在待分配', 'Pin to Inbox') : hints[q];
+    const name = auto ? autoName : names[q];
+    const hint = auto ? (moving ? names[automatic] : tr('按标星和截止日期', 'Star and due date')) : hints[q];
     const attrs = moving ? `aria-current="${active}"${active ? ' autofocus' : ''}`
       : `data-testid="quadrant-${auto ? 'auto' : q}" role="radio" aria-checked="${active}" tabindex="${active ? 0 : -1}"`;
     return `<button type="button" class="quadrant-card${active ? ' is-selected' : ''}" data-q="${q}" ${attrs}>

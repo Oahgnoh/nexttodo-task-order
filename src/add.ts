@@ -6,7 +6,7 @@ import { placementGrid } from "./choices";
 import { assign, localDay } from "./model";
 import { paths, readRules } from "./store";
 
-const app = document.querySelector<HTMLElement>("#app");
+const app = document.querySelector<HTMLElement>("#app .add-shell");
 const state: {
   language: "zh" | "en";
   title: string;
@@ -66,6 +66,7 @@ function args(): void {
 
 function render(focus?: string): void {
   if (!app) return;
+  const scrollTop = app.querySelector('.add-content')?.scrollTop ?? 0;
   const focused = document.activeElement as HTMLElement | null;
   focus ??= focused?.dataset.testid;
   const caret = focused instanceof HTMLInputElement ? [focused.selectionStart,focused.selectionEnd] : null;
@@ -78,7 +79,7 @@ function render(focus?: string): void {
     : state.createdId ? t("重试关闭", "Retry close") : t("添加事项", "Add task");
   const error = app.dataset.error || "";
   app.innerHTML = `${symbols}
-    <section class="add-shell" data-testid="add-shell">
+    <section class="add-content">
       <div class="field title-field">
         <label class="sr-only" for="task-title">${t("事项标题", "Task title")}</label>
         <input id="task-title" data-testid="task-title" autocomplete="off" maxlength="200" enterkeyhint="done" placeholder="${t("要做什么？", "What needs doing?")}" value="${esc(state.title)}" />
@@ -108,9 +109,10 @@ function render(focus?: string): void {
           <button type="button" class="clear-action" data-testid="time-clear" aria-label="${t('清除截止时间','Clear due time')}" title="${t('清除截止时间','Clear due time')}" ${state.time ? "" : "hidden disabled"}>${icon('close')}</button>
         </div>
       </section>
-      <p class="error" data-testid="error" role="alert" ${error ? "" : "hidden"}>${error ? `${icon("alert")}<span>${esc(error)}</span>` : ""}</p>
-      <footer class="actions"><button type="button" class="secondary" data-testid="cancel">${t("取消", "Cancel")}</button><button type="button" class="primary" data-testid="save" ${state.submitting || state.folderPending ? "disabled aria-busy=\"true\"" : ""}>${saveLabel}</button></footer>
-    </section>`;
+    </section>
+    <p class="error" data-testid="error" role="alert" ${error ? "" : "hidden"}>${error ? `${icon("alert")}<span>${esc(error)}</span>` : ""}</p>
+    <footer class="actions"><button type="button" class="secondary" data-testid="cancel">${t("取消", "Cancel")}</button><button type="button" class="primary" data-testid="save" ${state.submitting || state.folderPending ? "disabled aria-busy=\"true\"" : ""}>${saveLabel}</button></footer>`;
+  app.querySelector('.add-content')!.scrollTop = scrollTop;
   bind();
   if (state.submitting || state.folderPending) {
     app.querySelectorAll<HTMLInputElement | HTMLButtonElement>('input,button').forEach(el => { el.disabled = true; });
@@ -338,6 +340,17 @@ function bind(): void {
 function init(): void {
   args();
   state.language = nt.context.language === "en" ? "en" : "zh";
+  // Some mobile WebViews pan or shrink the visual viewport without resizing the layout.
+  const viewport = window.visualViewport;
+  if (app && viewport) {
+    const fit = () => {
+      app.style.setProperty('--visible-height', `${viewport.height}px`);
+      app.style.setProperty('--visible-top', `${viewport.offsetTop}px`);
+    };
+    viewport.addEventListener('resize', fit);
+    viewport.addEventListener('scroll', fit);
+    fit();
+  }
   render();
   const initial = state.folder;
   if (initial) void nt.data().then(data => {

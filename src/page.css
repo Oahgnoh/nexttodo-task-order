@@ -46,16 +46,19 @@
   color:var(--on-selected); background:var(--selected);
 }
 .chips {display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin:-2px 0 10px}
+.scope {margin-left:auto; font-size:.82em; color:var(--muted)}
 #app .chip {font-size:.85em; max-width:100%; min-height:40px; padding-inline:12px 8px}
 .chip span {overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
 .chip .io {width:16px; height:16px}
 @media (min-width:1031px) {
-  .wide .clear-folder,.wide .chips:not(:has(.clear-star)) {display:none}
+  .wide .clear-folder,.wide .chips:not(:has(.clear-star,.scope)) {display:none}
 }
 
 /* The quadrant, not the individual task, is the card. */
 .board {display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:clamp(10px,calc(2 * var(--nt-space,8px)),20px)}
 .board.single {grid-template-columns:minmax(0,1fr); max-width:900px; margin:auto}
+.wide .single header {position:sticky; top:0; z-index:2; background:var(--paper); border-radius:var(--radius) var(--radius) 0 0}
+#app.wide .single :is(.row,button) {scroll-margin-top:84px}
 .panel,.tray,.tiles {
   position:relative; min-width:0; background:var(--paper); border-radius:var(--radius);
   box-shadow:var(--nt-card-edge,0 0 0 1px var(--rule));
@@ -81,21 +84,24 @@
 #app:not(.compact) .complete {align-self:flex-start; align-items:flex-start; padding-top:.14em}
 .circle .io {width:12px; height:12px; stroke-width:2.6}
 .waiting .circle {border-style:dashed}
-.waiting .task-title,.done .task-title {color:var(--muted)}
-.task-title small {font-size:.78em; flex:none; color:var(--muted)}
-.done .text {text-decoration:line-through}
-.done .circle {color:var(--nt-on-primary); background:var(--nt-primary); border-color:var(--nt-primary)}
+.waiting-label {flex:none; color:var(--muted)}
+.done .task-title,.done .star {color:var(--muted)}
+.done .text {text-decoration:line-through; text-decoration-color:var(--nt-outline)}
+.done .circle {color:var(--muted); background:var(--soft); border-color:transparent}
+.done .meta,.done .star {opacity:.8}
 #app .row-main {flex:1; display:block; padding:0 4px; text-align:left; border-radius:var(--nt-radius-small,6px); white-space:normal}
 .task-title {font-weight:var(--nt-font-weight,400); font-size:1em; gap:6px; line-height:1.45}
 #app:not(.compact) .task-title {align-items:flex-start}
 #app:not(.compact) .task-title .text {display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; white-space:normal; overflow-wrap:anywhere}
-#app:not(.compact) .task-title :is(.star,small) {margin-top:.22em}
+#app:not(.compact) .task-title .star {margin-top:.22em}
 .star {width:14px; height:14px; color:var(--nt-color-amber,var(--nt-warn)); fill:currentColor}
 .meta {font-size:.8em; gap:7px; color:var(--muted); margin-top:3px; line-height:1.4}
 .meta>span {gap:5px; min-width:0}
 .meta .io {width:13px; height:13px}
 .meta i {width:3px; height:3px; flex:none; border-radius:50%; background:var(--nt-outline)}
-.meta .date {max-width:70%; flex-shrink:0}
+.meta .date {max-width:calc(100% - 20px); flex-shrink:0}
+.waiting .meta {flex-wrap:wrap; row-gap:2px}
+.waiting .meta>span:last-child {flex:1 1 1em}
 .folder-path {direction:rtl; text-align:left}
 .date.today {color:var(--nt-primary)}
 .date.late {color:var(--nt-error); font-weight:550}
@@ -112,8 +118,12 @@
 #app .move:active .assign-label {box-shadow:inset 0 0 0 1px currentColor}
 .grip {stroke-width:3.3}
 .wide .grip {width:18px; height:18px}
-#app .empty {width:100%; flex:1; min-height:94px; color:var(--muted); font-size:.9em}
-#app .filtered {flex-direction:column; gap:4px; font-size:.84em}
+#app .empty {width:100%; flex:1; min-height:98px; flex-direction:column; color:var(--muted); font-size:.9em}
+.empty .empty-icon {width:26px; height:26px; color:var(--tone); opacity:.42}
+.empty span {display:flex; align-items:center; gap:4px}
+.empty span .io {width:16px; height:16px}
+#app:has(.filtered) .empty {flex-direction:row; gap:5px; min-height:62px}
+#app .filtered {display:flex; width:100%; flex-wrap:wrap; gap:8px; margin-bottom:10px; font-size:.88em; color:var(--muted)}
 .filtered strong {color:var(--nt-primary); font-weight:500}
 #app .more {color:var(--accent); font-size:.88em; margin-top:2px}
 .more .io {width:16px; height:16px}
@@ -121,10 +131,10 @@
 .done-heading {grid-column:1/-1; font-size:.78em; color:var(--muted); padding:12px 12px 2px; border-top:1px solid var(--rule)}
 .done-heading:first-child {border-top:none}
 .compact .row {min-height:44px; padding-block:1px}
-#app.compact .row-main {display:flex; justify-content:space-between; gap:10px}
-.compact .date {display:flex; max-width:42%; flex:none; font-size:.78em}
-.compact .date:not(.today,.late) {color:var(--muted)}
-.compact .date span {white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+#app.compact .row-main {display:flex; flex-wrap:wrap; justify-content:flex-start; gap:2px 10px; padding-block:4px}
+.compact .task-title {flex:1 1 min(100%,11em)}
+.compact .details {display:flex; flex-wrap:wrap; max-width:100%; gap:2px 8px; color:var(--muted); font-size:.8em; overflow-wrap:anywhere}
+.compact .date {min-width:0}
 .tray {margin-bottom:16px}
 #app .tray header {min-height:54px; gap:10px}
 .tray header strong {color:var(--ink); flex:none; font-weight:600}
@@ -132,7 +142,7 @@
 .wide .tray .stack {display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); column-gap:18px}
 .wide .tray .row:nth-child(2):before,.wide .tray .done-heading+.row+.row:before {display:none}
 .tray .empty,.tray .more {grid-column:1/-1}
-#app .tray .empty {min-height:56px}
+#app .tray .empty {min-height:56px; flex-direction:row}
 .dragging {opacity:.4}
 #app .drop-target {box-shadow:inset 0 0 0 2px var(--tone,var(--nt-primary)); background:color-mix(in srgb,var(--tone,var(--nt-primary)) 10%,var(--paper))}
 #feedback:not([hidden]) {position:fixed; z-index:5; bottom:calc(12px + env(safe-area-inset-bottom)); left:50%; transform:translateX(-50%); width:max-content; max-width:min(94vw,36em); display:flex; align-items:center; gap:12px; color:var(--nt-on-inverse-surface); background:var(--nt-inverse-surface); border-radius:var(--small); padding:4px 6px 4px 16px; box-shadow:var(--nt-card-edge); font-size:.91em}
@@ -145,25 +155,39 @@
 #app .failure button {color:var(--nt-primary)}
 
 /* The same chooser sits within thumb reach on phones and in the center on wide screens. */
-html:has(#assign[open]) {overflow:hidden}
-#assign,#assign * {box-sizing:border-box}
-#assign {
+html:has(dialog[open]) {overflow:hidden}
+:is(#assign,#finished),:is(#assign,#finished) * {box-sizing:border-box}
+#assign,#finished {
   position:fixed; inset:0; margin:auto; padding:0; width:min(430px,100%); max-width:100%; max-height:95%;
   border:0; border-radius:var(--radius); background:var(--nt-surface-container,var(--nt-surface));
   font:inherit; overscroll-behavior:contain; box-shadow:var(--nt-card-edge);
 }
-#assign::backdrop {background:color-mix(in srgb,var(--nt-inverse-surface) 18%,transparent); -webkit-backdrop-filter:brightness(.82); backdrop-filter:brightness(.82)}
-.narrow ~ #assign {margin:auto auto 0; border-radius:var(--radius) var(--radius) 0 0}
+:is(#assign,#finished)::backdrop {background:color-mix(in srgb,var(--nt-inverse-surface) 18%,transparent); -webkit-backdrop-filter:brightness(.82); backdrop-filter:brightness(.82)}
+.narrow ~ :is(#assign,#finished) {margin:auto auto 0; border-radius:var(--radius) var(--radius) 0 0}
 #assign section {padding:14px clamp(12px,4vw,20px) 20px}
 .narrow ~ #assign section {padding-bottom:calc(16px + env(safe-area-inset-bottom))}
 #assign header {display:flex; align-items:flex-start; gap:8px; margin-bottom:15px}
 #assign header div {flex:1; min-width:0; padding-top:3px}
 #assign-label {display:block; font-size:.82em; font-weight:500; color:var(--muted); margin-bottom:4px}
 #assign-task {display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; overflow-wrap:anywhere; font-size:1.07em; font-weight:600; line-height:1.4}
-#assign button {margin:0; border:0; font:inherit; color:inherit; cursor:pointer; touch-action:manipulation; -webkit-tap-highlight-color:transparent}
-#assign button:focus-visible {outline:2px solid var(--nt-primary); outline-offset:2px}
-#assign .close {display:grid; flex:none; place-items:center; width:44px; height:44px; margin-right:-6px; border-radius:50%; background:none; color:var(--muted); box-shadow:none}
-#assign .close:is(:hover,:active) {background:var(--nt-press)}
+#assign-current {display:block; margin-top:5px; font-size:.85em; line-height:1.4; color:var(--muted); overflow-wrap:anywhere}
+#assign-current b {color:var(--accent); font-weight:600}
+:is(#assign,#finished) button {margin:0; border:0; font:inherit; color:inherit; cursor:pointer; touch-action:manipulation; -webkit-tap-highlight-color:transparent}
+:is(#assign,#finished) button:focus-visible {outline:2px solid var(--nt-primary); outline-offset:2px}
+:is(#assign,#finished) .close {display:grid; flex:none; place-items:center; width:44px; height:44px; margin-right:-6px; border-radius:50%; background:none; color:var(--muted); box-shadow:none}
+:is(#assign,#finished) .close:is(:hover,:active) {background:var(--nt-press)}
+
+/* Daily history scrolls independently, keeping its summary and exit in reach. */
+.finished-body {display:flex; flex-direction:column; max-height:86dvh; padding-bottom:env(safe-area-inset-bottom)}
+#finished header {display:flex; align-items:flex-start; justify-content:space-between; gap:8px; padding:16px 20px 12px; border-bottom:1px solid var(--rule)}
+#finished small {display:block; margin-top:4px; color:var(--muted); font-size:.83em}
+.finished-list {overflow:auto; overscroll-behavior:contain; padding:0 12px 12px}
+.finished-list h3 {display:flex; align-items:center; gap:7px; margin:16px 8px 4px; color:var(--accent); font-weight:600; font-size:.9em}
+.finished-list h3 span {font-weight:400; color:var(--muted)}
+#finished .finished-list button {display:flex; align-items:flex-start; gap:8px; text-align:start; background:none; width:100%; min-height:44px; padding:10px 8px; border-radius:var(--small); line-height:1.45; overflow-wrap:anywhere}
+#finished .finished-list button:is(:hover,:active) {background:var(--nt-press)}
+.finished-list button .io {margin-top:.22em; width:16px; height:16px; color:var(--muted)}
+.finished-list p {margin:36px 0; text-align:center; color:var(--muted)}
 
 /* Phone: keep the four switches visible, with one list below the selection. */
 .narrow .controls {display:grid; grid-template-columns:minmax(0,1fr); gap:6px; padding:4px 0 8px; container:actions / inline-size}
@@ -191,12 +215,25 @@ html:has(#assign[open]) {overflow:hidden}
 #app .mobile-add {align-self:flex-start; min-height:48px; color:var(--nt-primary); font-size:.94em; padding:0 12px; gap:17px}
 @media (min-height:520px) {
   .tiles {position:sticky; top:0; z-index:3}
-  #app.narrow .board,#app.narrow .board :is(button,.row) {scroll-margin-top:116px}
+  .narrow .tiles.stuck {grid-template-columns:repeat(4,minmax(0,1fr)); gap:3px; padding:3px}
+  #app .tiles.stuck .tile {display:grid; grid-template-columns:auto auto; justify-content:center; gap:1px 5px; padding:4px 1px; min-height:52px}
+  .tiles.stuck .copy {grid-column:1/-1; grid-row:2; justify-content:center}
+  .tiles.stuck .glyph {margin-left:auto}
+  .tiles.stuck .badge {margin:0 auto 0 0; font-size:.8em}
+  .tiles.stuck .title {font-size:min(.8em,4.3cqw)}
+  .tiles.stuck:lang(en) .title {font-size:min(.8em,3.9cqw)}
+  #app.narrow .board,#app.narrow .board :is(button,.row) {scroll-margin-top:70px}
 }
 
 /* Keep longer labels intact when large counts or the user's type size need more room. */
 @container actions (max-width:22em) {
-  .progress-label span,#app .tray-btn .io {display:none}
+  #app .tray-btn .io {display:none}
+}
+@container actions (max-width:19em) {
+  #app.narrow .tray-btn {padding:0 6px; gap:4px}
+  #app.narrow .progress {gap:4px}
+  .narrow .top {gap:4px}
+  .narrow .progress-label:lang(en) {font-size:.86em}
 }
 @container switches (max-width:22em) {
   #app .tiles:is(.many,:lang(en)) .tile {gap:5px; padding-inline:6px}

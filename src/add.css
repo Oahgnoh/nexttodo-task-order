@@ -1,6 +1,7 @@
 @import './quadrants.css';
 
 * { box-sizing: border-box; }
+body { margin: 0; }
 button, input { font: inherit; }
 button { border: 0; margin: 0; padding: 0; cursor: pointer; color: inherit; background: none; box-shadow: none; }
 button:disabled { cursor: default; opacity: .48; }
@@ -8,7 +9,15 @@ button:focus-visible { outline: 2px solid var(--nt-primary); outline-offset: 1px
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; }
 button { touch-action: manipulation; }
 button:not(:disabled,.primary,.quadrant-card):active { background: var(--nt-press); }
-.add-shell { width: min(100%, 620px); margin: 0 auto; padding: var(--nt-space, 8px) max(12px, var(--nt-card-margin, 16px)) 16px; }
+.add-shell {
+  --gutter: max(12px, var(--nt-card-margin, 16px));
+  display: flex; flex-direction: column; width: min(100%, 620px); margin: var(--visible-top, 0px) auto 0;
+  max-height: 100vh; max-height: var(--visible-height, 100dvh);
+}
+.add-content {
+  min-height: 0; overflow-y: auto; overscroll-behavior: contain; scroll-padding-block: 4px;
+  padding: var(--nt-space, 8px) var(--gutter) 4px;
+}
 .title-field {
   display: flex; align-items: center; min-height: 52px; padding-left: 14px;
   border: 1px solid var(--nt-outline-variant); border-radius: var(--nt-radius-small, 10px);
@@ -40,10 +49,14 @@ h2 { margin: 0; font-size: .9em; font-weight: 600; }
 .clear-action { width: 44px; flex: none; color: var(--muted); }
 .clear-action .io { width: 17px; height: 17px; }
 .secondary { color: var(--muted); }
-.error { display: flex; align-items: center; gap: 7px; margin: 12px 0 0; padding: 10px 12px; border-radius: var(--small); color: var(--nt-error); background: var(--nt-error-container); font-size: .82em; }
+.error {
+  display: flex; flex: none; align-items: safe center; gap: 7px; margin: 8px var(--gutter) 0; padding: 10px 12px;
+  max-height: calc(var(--visible-height, 100vh) * .3); overflow-y: auto;
+  border-radius: var(--small); color: var(--nt-error); background: var(--nt-error-container); font-size: .82em;
+}
 .error[hidden] { display: none; }
 .error .io { width: 16px; height: 16px; }
-.actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+.actions { display: flex; flex: none; justify-content: flex-end; gap: 8px; padding: 12px var(--gutter) max(16px, env(safe-area-inset-bottom)); }
 .actions button { min-height: 44px; padding: 0 18px; border-radius: var(--small); font-size: .9em; font-weight: 600; }
 .primary { min-width: 112px; color: var(--nt-on-primary); background: var(--nt-primary); }
 
@@ -52,10 +65,10 @@ h2 { margin: 0; font-size: .9em; font-weight: 600; }
   .star-button:hover { color: var(--nt-warn); }
 }
 @media (max-width: 430px) {
-  .add-shell { padding-inline: 10px; }
+  .add-shell { --gutter: 10px; }
   .row-action { gap: 6px; padding-inline: 6px; }
   .actions .primary { flex: 1; }
 }
 @media (min-width: 600px) {
-  .add-shell { padding-top: calc(var(--nt-space, 8px) * 1.5); }
+  .add-content { padding-top: calc(var(--nt-space, 8px) * 1.5); }
 }

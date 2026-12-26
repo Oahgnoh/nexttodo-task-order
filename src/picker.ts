@@ -1,7 +1,7 @@
 import { placementGrid } from './choices';
 import { icon } from './icons';
 import { assign, isDone, localDay, type Q } from './model';
-import { escape as esc, navigateChoices, tr } from './shared';
+import { escape as esc, navigateChoices, quadrantNames, tr } from './shared';
 import type { Board } from './view';
 
 export function createPicker(onPick: (id: string, q: Q | undefined) => void) {
@@ -27,9 +27,12 @@ export function createPicker(onPick: (id: string, q: Q | undefined) => void) {
     const { days, undatedInbox } = board.rules;
     const auto = assign(task, localDay(), days, undatedInbox);
     const pinned = board.pinned.get(id);
-    const label = (pinned ?? auto) === 4 ? tr('分配象限', 'Assign quadrant') : tr('调整象限', 'Change quadrant');
+    const position = pinned ?? auto;
+    const label = position === 4 ? tr('分配象限', 'Assign quadrant') : tr('调整象限', 'Change quadrant');
+    const mode = pinned === undefined ? tr('当前：自动分类', 'Current: Automatic') : tr('当前：已固定', 'Current: Pinned');
     const html = `<section>
-      <header><div><span id="assign-label">${label}</span><strong id="assign-task" dir="auto">${esc(task.title)}</strong></div>
+      <header><div><span id="assign-label">${label}</span><strong id="assign-task" dir="auto">${esc(task.title)}</strong>
+        <span id="assign-current">${mode} · <b data-q="${position}">${quadrantNames()[position]}</b></span></div>
         <button class="close" aria-label="${tr('取消', 'Cancel')}">${icon('close')}</button></header>
       ${placementGrid(pinned ?? -1, auto)}
     </section>`;

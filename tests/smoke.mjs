@@ -161,10 +161,14 @@ const destination = q => `#assign button[data-q="${q}"]`;
 async function checkAssignment(){
   await size(390,714,2);await load('index','.panel');
   await click('.tray-btn');
+  for (const button of ['.top .primary','.tray header [data-act=add]']) {
+    await click(button);assert.equal(await evaluate('log.dialogs.at(-1)[1].args.q'),4);
+  }
   const first='.tray .row .move';
   assert.equal(await evaluate(`document.querySelector('.assign-label').textContent`),'分配');
   const id=await evaluate(`document.querySelector('.tray .row').dataset.id`);
   await click(first);
+  assert.match(await evaluate(`document.querySelector('#assign-current').textContent`),/自动分类 · 待分配/);
   assert.equal(await evaluate(`document.querySelector('#assign-task').textContent===fixture.tasks.find(t=>t.id==='${id}').title`),true);
   assert.equal(await evaluate(`document.querySelector('#assign [aria-current=true] small').textContent`),'待分配');
   assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('#assign .quadrant-card'),b=>b.dataset.q)`),['0','1','2','3','-1','4']);
@@ -205,6 +209,7 @@ async function checkAssignment(){
   await click(first);await click(destination(3));
   assert.ok(await evaluate(`!document.querySelector('.tray') && document.querySelector('.panel').dataset.q==='3' && !!document.querySelector('.panel .targeted')`));
   await click('.panel .targeted .move');
+  assert.match(await evaluate(`document.querySelector('#assign-current').textContent`),/已固定 · 暂时搁置/);
   assert.equal(await evaluate(`document.querySelector('#assign [aria-current=true]').dataset.q`),'3');
   await click('#assign button[data-q="-1"] small');
   assert.equal(await evaluate(`document.querySelectorAll('.tray .move').length`),1);
@@ -225,6 +230,89 @@ async function checkAssignment(){
   await evaluate(`fixture.tasks.find(t=>memory.get('q:'+t.id)===4).status='done';fire('data')`);await settle();
   assert.ok(await evaluate(`!document.querySelector('#assign').open && !window.back`));
   assert.equal(await evaluate('log.writes.length'),n);
+}
+async function checkDailyList() {
+  await size(390,680);await load('index','.panel');
+  await click('.progress');
+  assert.equal(await evaluate(`document.querySelector('#finished small').textContent`),'全部进度 3/15');
+  assert.deepEqual(await evaluate(`[...document.querySelectorAll('#finished button[data-id]')].map(b=>b.dataset.id).sort()`),['t10','t11','t12']);
+  await click('#finished [data-id=t11]');assert.equal(await evaluate('log.open.at(-1)'),'t11');
+  await evaluate('window.back()');await settle();
+  assert.ok(await evaluate(`!document.querySelector('#finished').open && document.querySelector('.tile[aria-pressed=true]').dataset.q==='0'`));
+  await click('.tray-btn');await click('.tray .complete');
+  assert.equal(await evaluate(`document.querySelector('.progress strong').textContent`),'4');
+  await evaluate(`log.choose.push('done')`);await click('.tune');
+  assert.match(await evaluate(`document.querySelector('.tray .done-heading').textContent`),/今日已完成 · 1/);
+  await click('[data-range=today]');
+  assert.match(await evaluate(`document.querySelector('.scope').textContent`),/筛选进度 2\/7/);
+  await click('.progress');
+  assert.ok(await evaluate(`document.querySelector('#finished[open] [data-q="4"] [data-id]') && document.querySelectorAll('#finished button[data-id]').length===4`));
+  assert.match(await evaluate(`document.querySelector('#finished small').textContent`),/全部进度 4\/15.*当前筛选 2\/7/);
+  await screenshot('finished-filtered');
+  await evaluate(`fixture.tasks=fixture.tasks.filter(t=>t.id==='t13');fire('data')`);await settle();
+  assert.ok(await evaluate(`document.querySelector('#finished[open] [data-id=t13]') && !document.body.innerText.includes('0/0')`));
+  await click('#finished .close');await size(1150,760);
+  assert.equal(await evaluate(`document.querySelectorAll('[data-act=reset]').length`),1);
+  await screenshot('empty-filter');await click('[data-act=reset]');
+  assert.equal(await evaluate(`document.querySelector('.progress strong').textContent`),'1');
+  assert.ok(await evaluate(`document.querySelector('.tray .done') && !document.querySelector('.filtered')`));
+  await evaluate(`log.choose.push('done')`);await click('.tune');await click('[data-range=none]');
+  assert.ok(await evaluate(`!document.querySelector('.filtered') && document.querySelector('.scope').textContent.includes('1/1')`));
+  await evaluate(`fixture.tasks=[];fire('data')`);await click('.progress');
+  assert.ok(await evaluate(`document.querySelector('#finished p') && !document.body.innerText.includes('0/0')`));
+}
+async function checkCompact() {
+  await size(320,640);await load('index','.panel');
+  await evaluate(`Object.assign(fixture.tasks[1],{title:'确认测试版的发布流程和时间安排',status:'waiting'});
+    memory.set('q:t1',0);log.choose.push('compact');fire('data')`);
+  await click('.tune');
+  for (const px of [16,20]) {
+    await evaluate(`document.body.style.fontSize='${px}px'`);await settle();
+    const widths=await evaluate(`(() => {const row=document.querySelector('[data-id=t1]');
+      const text=row.querySelector('.text').getBoundingClientRect(), date=row.querySelector('.date');
+      return {title:text.width,below:date.getBoundingClientRect().top>=text.bottom,
+        fits:date.scrollWidth<=date.clientWidth+1 && document.documentElement.scrollWidth<=innerWidth,
+        flags:!!row.querySelector('.pinned') && !!row.querySelector('.star') && row.innerText.includes('等待中') && date.innerText.includes('10:30')};})()`);
+    console.log('compact',px,widths);
+    assert.ok(widths.title>145 && widths.below && widths.fits && widths.flags);
+    await screenshot('compact-'+px);
+  }
+}
+async function checkPinCache() {
+  await size(1150,760);await load('index','.panel');
+  await click('[data-id=t3] .move');
+  assert.match(await evaluate(`document.querySelector('#assign-current').textContent`),/自动分类 · 计划安排/);
+  assert.match(await evaluate(`document.querySelector('#assign [data-q="1"].quadrant-card small').textContent`),/固定/);
+  await click(destination(1));assert.match(await evaluate(`document.querySelector('#feedback').textContent`),/已固定在「计划安排」/);
+  await click('[data-id=t3] .move');await click(destination(-1));
+  assert.equal(await evaluate(`memory.has('q:t3')`),false);
+  await evaluate(`fixture.tasks=Array.from({length:150},(_,i)=>({...fixture.tasks[0],id:'p'+i,title:'p'+i}));
+    memory.clear();fixture.tasks.forEach(t=>memory.set('q:'+t.id,0));fire('data')`);
+  await evaluate(`log.reads=[]`);await click('[data-id=p0] .move');await click(destination(1));
+  const reads=await evaluate(`log.reads.filter(k=>k.startsWith('q:'))`);
+  console.log('150 pins: reads to move one',reads.length);assert.deepEqual(reads,['q:p0']);
+  await evaluate(`memory.set('q:p1',2);fire('data')`);
+  assert.ok(await evaluate(`!!document.querySelector('.panel[data-q="2"] [data-id=p1]')`));
+  await evaluate(`memory.delete('q:p1');fire('data')`);
+  assert.ok(await evaluate(`document.querySelector('.panel[data-q="0"] [data-id=p1] .move:not(.pinned)')!==null`));
+}
+async function checkDeferredSettings() {
+  await load('settings','#toggle');
+  await evaluate(`window.queue=[];window.releaseWrite=null;nt.storage.set=(k,v)=>new Promise(resolve=>{
+    queue.push(v);window.releaseWrite=()=>{memory.set(k,v);resolve()};});
+    document.querySelector('[data-step="1"]').click()`);
+  await evaluate(`new Promise(resolve=>{const check=()=>window.releaseWrite?resolve(true):requestAnimationFrame(check);check()})`);
+  await evaluate(`{const up=document.querySelector('[data-step="1"]');up.click();up.click();document.querySelector('#toggle').click();document.querySelector('#finish').click()}`);
+  assert.deepEqual(await evaluate(`[document.querySelector('.step strong').textContent,queue.length,log.close.length]`),['4 天',1,0]);
+  await evaluate('releaseWrite()');await settle();
+  assert.deepEqual(await evaluate('[queue.at(-1),queue.length,log.close.length]'),[{days:4,undatedInbox:false},2,0]);
+  await evaluate('releaseWrite()');await settle();
+  assert.deepEqual(await evaluate(`[memory.get('rules'),log.close.length]`),[{days:4,undatedInbox:false},1]);
+  await load('settings','#toggle');await evaluate('window.noSpace=true');await click('[data-step="1"]');await click('#finish');
+  assert.ok(await evaluate(`document.querySelector('#retry-save') && !log.close.length && document.querySelector('.step strong').textContent==='2 天'`));
+  await evaluate('window.noSpace=false;window.closeFailures=1');await click('#finish');
+  assert.match(await evaluate(`document.querySelector('#notice').textContent`),/已保存/);
+  await click('#finish');assert.deepEqual(await evaluate('[log.writes.length,log.close.length]'),[1,1]);
 }
 async function verify(){
   const plugin=JSON.parse(readFileSync(path.join(root,'dist/plugin/plugin.json'),'utf8'));
@@ -252,18 +340,18 @@ async function verify(){
     return [s.backgroundColor,s.borderRadius,s.backdropFilter,getComputedStyle(document.querySelector('.primary')).backgroundColor]})()`),
     ['rgba(20, 40, 60, 0.6)','4px','blur(6px)','rgb(128, 83, 202)']);
   await evaluate(`document.documentElement.style.cssText=''`);
-  assert.equal(await evaluate('document.querySelector(".progress strong").textContent'),'3/13');
+  assert.equal(await evaluate('document.querySelector(".progress strong").textContent'),'3');
   assert.equal(await evaluate('document.querySelectorAll(".panel .row").length'),10);
   assert.equal(await evaluate('log.writes.length+log.ops.length'),0);
-  for(const [w,h,scale,shot] of [[1150,596,2,'desktop'],[950,740],[768,700],[430,820],[390,550,2,'mobile'],[320,650]]){
+  for(const [w,h,scale,shot] of [[1150,710,2,'desktop'],[950,740],[768,700],[430,820],[390,550,2,'mobile'],[320,650]]){
     await size(w,h,scale);
     assert.equal(await evaluate('document.querySelectorAll(".panel").length'),w>760?4:1);
     assert.equal(await evaluate('document.querySelectorAll(".tile").length'),w>760?0:4);
     assert.deepEqual(await evaluate(`[...document.querySelectorAll('.glyph > svg > use')].map(el=>el.getAttribute('href'))`),['#bolt','#plan','#chat','#pause']);
-    assert.deepEqual(await evaluate('[...document.querySelector(".top").children].map(el=>el.dataset.act)'),['done','inbox','add']);
+    assert.deepEqual(await evaluate('[...document.querySelector(".top").children].map(el=>el.dataset.act)'),['finished','inbox','add']);
     assert.equal(await evaluate('document.querySelector(".top").textContent.includes("事序")'),false);
     assert.equal(await evaluate('document.querySelectorAll(".progress").length'),1);
-    assert.equal(await evaluate('document.querySelector(".progress strong").textContent'),'3/13');
+    assert.equal(await evaluate('document.querySelector(".progress strong").textContent'),'3');
     assert.equal(await evaluate(`document.querySelector('[data-q="2"] .title').firstChild.textContent`),'尽快协调');
     await checkLayout(w);if(shot)await screenshot(shot);
   }
@@ -304,9 +392,9 @@ async function verify(){
   assert.equal(await evaluate('memory.get("q:t0")'),2);assert.equal(await evaluate('log.ops.length'),0);
   assert.match(await evaluate('document.querySelector("#feedback").textContent'),/尽快协调/);
   await click('[data-id="t0"] .move');await click(destination(-1));assert.equal(await evaluate('memory.has("q:t0")'),false);
-  await click('.complete');assert.equal(await evaluate('document.querySelector(".progress strong").textContent'),'4/13');
+  await click('.complete');assert.equal(await evaluate('document.querySelector(".progress strong").textContent'),'4');
   assert.match(await evaluate('document.querySelector("#feedback").textContent'),/提交首页改版设计稿/);
-  await click('#feedback button');assert.equal(await evaluate('document.querySelector(".progress strong").textContent'),'3/13');
+  await click('#feedback button');assert.equal(await evaluate('document.querySelector(".progress strong").textContent'),'3');
   await click('.row-main');assert.equal(await evaluate('log.open[0]'),'t0');
   await click('.panel [data-act="add"]');assert.equal(await evaluate('log.dialogs.at(-1)[1].args.q'),0);
   await click('.panel[data-q="2"] [data-act="zoom"]');
@@ -336,15 +424,21 @@ async function verify(){
   await evaluate(`fixture.tasks=Array.from({length:300},(_,i)=>({...fixture.tasks[0],id:'a'+i,title:'<b>Long</b> '.repeat(30)}));fire('data')`);
   const longLines=await evaluate(`(() => {const el=document.querySelector('.task-title .text');return el.clientHeight/parseFloat(getComputedStyle(el).lineHeight)})()`);
   assert.ok(Math.abs(longLines-2)<0.1);
-  assert.equal(await evaluate('document.querySelectorAll(".panel .row").length'),10);await click('.more');
+  assert.equal(await evaluate('document.querySelectorAll(".panel .row").length'),3);
+  assert.ok(await evaluate(`document.querySelector('.panel[data-q="2"]').getBoundingClientRect().top < 480`));
+  await size(1140,1050);
+  assert.ok(await evaluate(`document.querySelectorAll('.panel .row').length > 3`));
+  await size(1140,760);await click('.more');
+  assert.equal(await evaluate('document.querySelectorAll(".panel").length'),1);
   assert.equal(await evaluate('document.querySelectorAll(".panel .row").length'),300);
   assert.equal(await evaluate('document.querySelectorAll(".row b").length'),0);
-  await click('.more[aria-expanded=true]');assert.equal(await evaluate('document.querySelectorAll(".panel .row").length'),10);
+  await click('[data-act=zoom]');assert.equal(await evaluate('document.querySelectorAll(".panel .row").length'),3);
   await size(390,740);await click('.tile[data-q="0"]');
   await evaluate(`fixture.tasks[299].starred=false;fixture.tasks[298].starred=false;fire('data')`);await settle();
   assert.equal(await evaluate('document.querySelectorAll(".panel .row").length'),298);
   await evaluate('window.scrollTo(0,1200)');await settle();
   assert.equal(await evaluate(`document.querySelector('.tiles').getBoundingClientRect().top`),0);
+  assert.ok(await evaluate(`document.querySelector('.tiles.stuck').getBoundingClientRect().height < 70`));
   await click('.tile[data-q="2"]');
   assert.equal(await evaluate('document.querySelector(".row").dataset.id'),'a298');
   assert.ok(await evaluate(`document.querySelector('.row').getBoundingClientRect().top >= document.querySelector('.tiles').getBoundingClientRect().bottom`));
@@ -369,6 +463,7 @@ async function verify(){
   await click('#feedback button');
   assert.equal(await evaluate('document.querySelectorAll(`[data-q="2"] .row`).length'),1);
   assert.equal(await evaluate('document.querySelector(`[data-id="source"]`).classList.contains("targeted")'),true);
+  await click('[data-act=zoom]');
   await evaluate(`(() => {
     const addDays=n=>{const d=new Date();d.setDate(d.getDate()+n);return d.toISOString().slice(0,10)};
     const sample=fixture.tasks[0];
@@ -380,25 +475,37 @@ async function verify(){
   })()`);await settle();await click('.top .primary');
   assert.equal(await evaluate('document.querySelectorAll(`[data-q="1"] .row`).length'),12);
   assert.equal(await evaluate('document.querySelector(`[data-id="added"]`).classList.contains("targeted")'),true);
+  await click('[data-act=zoom]');
   await evaluate(`(() => {
     const addDays=n=>{const d=new Date();d.setDate(d.getDate()+n);return d.toISOString().slice(0,10)};
     const sample=fixture.tasks[0];
     fixture.tasks=[
-      ...Array.from({length:11},(_,i)=>({...sample,id:'open'+i,title:'open'+i,starred:true,due:{date:addDays(i+2)},status:'ready',done_at:null,created_at:i+1,updated_at:i+1})),
+      ...Array.from({length:50},(_,i)=>({...sample,id:'open'+i,title:'open'+i,starred:true,due:{date:addDays(i+2)},status:'ready',done_at:null,created_at:i+1,updated_at:i+1})),
       {...sample,id:'finished',title:'finished',starred:true,due:{date:addDays(20)},status:'done',done_at:Date.now(),created_at:20,updated_at:20},
     ];
     memory.clear();fire('data');
   })()`);await settle();await click('.progress');
-  assert.equal(await evaluate('document.querySelector(`[data-id="finished"]`)?.classList.contains("done")'),true);
-  assert.match(await evaluate('document.querySelector(".done-heading").textContent'),/今日已完成 · 1/);
-  assert.equal(await evaluate('document.querySelectorAll(`[data-q="1"] .row`).length'),12);
+  assert.ok(await evaluate(`document.querySelector('#finished[open] [data-id=finished]').getBoundingClientRect().bottom<innerHeight`));
+  assert.match(await evaluate('document.querySelector("#finished-title").textContent'),/今日已完成 · 1/);
+  assert.equal(await evaluate('document.querySelectorAll(`.panel[data-q="1"] .row`).length'),3);
+  await keyboard('#finished .close','Escape');
+  assert.equal(await evaluate(`document.activeElement.matches('.progress') && !window.back`),true);
+  await evaluate(`log.choose.push('done')`);await click('.tune');
+  assert.equal(await evaluate(`document.querySelectorAll('.panel .row').length`),3);
+  await click('.more');assert.match(await evaluate('document.querySelector(".done-heading").textContent'),/今日已完成 · 1/);
+  await click('[data-act=zoom]');
   await evaluate('fixture.tasks=[];fire("data")');assert.equal(await evaluate('document.querySelectorAll(".panel .empty").length'),4);
   await click('.panel[data-q="2"] .empty');assert.equal(await evaluate('log.dialogs.at(-1)[1].args.q'),2);
+  await checkDailyList();
+  await checkCompact();
+  await checkPinCache();
   await size(390,740);await load('settings','#toggle');
   await checkHostTheme('#toggle','rgb(217, 242, 233)','rgb(40, 61, 98)');
   await screenshot('rules');await click('[data-step="1"]');await click('#toggle');
+  await click('#finish');
   assert.deepEqual(await evaluate('memory.get("rules")'),{days:2,undatedInbox:false});
   assert.match(await evaluate('document.querySelector("#rules").textContent'),/未来 1 天/);
+  await checkDeferredSettings();
   await load('add','#task-title');
   await evaluate(`const draft=document.querySelector('#task-title');draft.focus();draft.value='试用草稿';draft.dispatchEvent(new Event('input'));draft.setSelectionRange(1,2)`);
   await checkHostTheme('.primary','rgb(7, 133, 104)','rgb(158, 191, 255)');
@@ -433,6 +540,12 @@ async function verify(){
   assert.equal(await evaluate('document.querySelector(".selection-label").textContent'),'Coordinate');
   await size(320,600);await evaluate(`document.body.style.fontSize='20px'`);await settle();
   assert.ok(await evaluate('document.documentElement.scrollWidth<=320'));
+  await size(320,240);
+  for (const top of [0,900]) {
+    assert.ok(await evaluate(`(() => {const panel=document.querySelector('.add-content');panel.scrollTop=${top};
+      const btn=document.querySelector('[data-testid=save]'),r=btn.getBoundingClientRect();
+      return r.top>=0 && r.bottom<=innerHeight && panel.scrollHeight>panel.clientHeight && btn.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));})()`));
+  }
   assert.equal(await evaluate(`document.querySelectorAll('.quadrant-card[tabindex="0"]').length`),1);
   await evaluate(`document.body.style.fontSize=''`);await size(390,740);
   await evaluate(`nt.context.language='zh';fire('context')`);await click('[data-testid="quadrant-1"]');
