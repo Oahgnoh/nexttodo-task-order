@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import { setTimeout as wait } from 'node:timers/promises';
 import { checkAppearance } from './appearance.mjs';
 import { checkPhoneGrid } from './phone-grid.mjs';
+import { checkCard } from './card.mjs';
 import { checkAddLayout } from './add-layout.mjs';
 import { mockHostControls } from './native-controls.mjs';
 import { mockAssignment } from './assignment-host.mjs';
@@ -50,6 +51,14 @@ function mock() {
       args:{q:1,folder:'f1',rootName:'我的 <收件箱>',date:date(0),starred:true,rules:{days:3,undatedInbox:false}}},
     on:(name,fn)=>{handlers[name]=fn;return ()=>{};}, id:()=>nt.context.place==='page'?`dialog-${++session}`:'new-task',
     device:{storage:{get:async k=>local.get(k),set:async(k,v)=>{if(window.noSpace)throw {code:'too_fast'};local.set(k,structuredClone(v))}}},
+    cards:{
+      list:async()=>window.published ? [structuredClone(window.published)] : [],
+      set:async(name,card)=>{
+        if(window.rejectCard)throw {code:'too_fast'};
+        window.cardWrites=(window.cardWrites??0)+1;
+        window.published=card ? {name,card:structuredClone(card)} : null;
+      },
+    },
     data:async()=>structuredClone(state),
     apply:async ops=>{
       if(window.denied) throw {code:'forbidden'};
@@ -74,6 +83,7 @@ function mock() {
       dialog:async(id,o)=>{log.dialogs.push([id,o]);
         const result=window.dialogResult??null;window.dialogResult=null;return result},pickDate:async()=>date(1),pickTime:async()=>'19:15',pickFolder:async()=>'f2'},
   };
+  if(location.pathname.endsWith('/background.html')) nt.context.place='background';
   if(location.pathname.endsWith('/inbox.html')) nt.context.args={range:'all',folder:'',sort:'due',starOnly:false,done:true,compact:false,grid:true,target:'t13'};
   if(location.pathname.endsWith('/assign.html')) nt.context.args={id:'t13'};
   document.addEventListener('DOMContentLoaded',()=>{
@@ -629,6 +639,8 @@ async function verify(){
     const file=path.join(profile,`add-host-${++hosts}.html`);writeFileSync(file,html);
     await call('Page.navigate',{url:pathToFileURL(file).href});
   };
+  await checkCard({plugin,root,size,load,evaluate,click,settle,screenshot});
+  if(process.env.NT_TEST_CARD_ONLY==='1') {assert.deepEqual(errors,[]);return;}
   await checkDisplayLatency();
   if(process.env.NT_TEST_DISPLAY_ONLY==='1') {assert.deepEqual(errors,[]);return;}
   await checkPhoneGrid({size,load,click,evaluate,settle,screenshot,toggleOption,selectRange,call});

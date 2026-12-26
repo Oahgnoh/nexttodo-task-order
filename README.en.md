@@ -19,6 +19,8 @@ When plans change, drag a task on desktop or tap a quadrant on your phone to adj
 - Today and 7 days include overdue tasks, using the local calendar. In the Done today dialog, filtered progress is today's finished tasks divided by the total of those and the remaining tasks within the filter. Recurrences that rolled forward appear as upcoming tasks, not completed ones.
 - Paused, dropped and hidden plugin tasks are excluded. NextTodo enforces permissions and sharing. Rules and placements sync through plugin storage. Filter preferences stay on this device.
 
+- Choose Task Order in NextTodo’s Plugin Cards. The default desktop card shows the first three open tasks per quadrant in due order. Smaller widgets show the first task or just counts. Tap the card to open Task Order. It follows your classification rules and manual placements, not temporary filters.
+
 ## Settings
 
 In NextTodo → Settings → Plugins → Task Order (Quadrants), use Board display to change Show all quadrants, Compact rows, Starred only and Show tasks finished today. These switches are saved on this device and do not change the current folder, date range or sort.
@@ -30,5 +32,6 @@ If you have Priority Quadrants 0.1.0, keep it installed for now. NextTodo may tr
 ## Permissions
 
 - Read tasks and folders to display tasks, filter folders and calculate progress within the granted scope.
+- The background keeps the card updated. NextTodo syncs task titles and due information in the preview. Compact widgets hide titles visually but do not remove them from the synced card. Your desktop and other plugins with access to cards can display this content.
 - Write tasks when you add, complete or reopen one. Moving tasks between quadrants and undoing a move only change this plugin's own storage.
 - Task Order does not request network access or connect to external websites.

@@ -1,6 +1,7 @@
 import { assign, collapsedLimit, group, isDone, localDay, overviewLimit, type Item, type Q } from './model';
 import { localize, navigateChoices, problem, quadrantNames, tr } from './shared';
 import { keyFor, markDone, paths, readBoard, setPin } from './store';
+import { refreshCard } from './card';
 import { chooseFolder, chooseSort, displayChannel, optionsKey, readOptions } from './filter-options';
 import { openFinished } from './finished';
 import { pickInInbox } from './inbox';
@@ -168,6 +169,7 @@ async function commit(write: () => Promise<void>, changedPin?: string) {
     const cached = new Map(board?.pinned);
     if (changedPin) cached.delete(changedPin);
     await refresh(cached);
+    if (board) void refreshCard(board);
   } finally { writing = false; }
 }
 function dataChanged() {
@@ -456,6 +458,7 @@ async function add(q: Q): Promise<void> {
   if (!result || typeof result !== 'object' || Array.isArray(result)) return;
   dismiss();
   await refresh();
+  if (board) void refreshCard(board);
   const t = board?.data.tasks.find(it => it.id === result.id);
   if (t && view.narrow && placement(t.id)?.q === 4 && revealItem(t.id)) return openInbox(t.id);
   if (t && board && !revealItem(t.id)) {

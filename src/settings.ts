@@ -1,4 +1,5 @@
 import { displayChannel, optionsKey, readOptions } from './filter-options';
+import { refreshCard } from './card';
 import { localize, problem, tr } from './shared';
 import { readRules, ruleKey, type Rules } from './store';
 import './settings.css';
@@ -98,7 +99,10 @@ async function save() {
         rulesChanged ? nt.storage.set(ruleKey, draft) : undefined,
         displayChanged ? saveDisplay(display) : undefined,
       ]);
-      if (rulesResult.status === 'fulfilled') saved = draft;
+      if (rulesResult.status === 'fulfilled') {
+        saved = draft;
+        if (rulesChanged) void refreshCard();
+      }
       if (displayResult.status === 'fulfilled') savedPreferences = display;
       if (draft !== current || display !== preferences) continue;
       if (rulesResult.status === 'rejected' || displayResult.status === 'rejected') {
