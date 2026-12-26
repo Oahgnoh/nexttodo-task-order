@@ -254,20 +254,33 @@ async function checkDailyList() {
   await evaluate(`log.choose.push('done')`);await click('.tune');
   assert.match(await evaluate(`document.querySelector('.tray .done-heading').textContent`),/今日已完成 · 1/);
   await click('[data-range=today]');
-  assert.match(await evaluate(`document.querySelector('.scope').textContent`),/筛选进度 2\/7/);
+  assert.ok(await evaluate(`document.querySelector('.controls').nextElementSibling.matches('.tray') && !document.querySelector('.chips,.scope,.filtered')`));
   await click('.progress');
   assert.ok(await evaluate(`document.querySelector('#finished[open] [data-q="4"] [data-id]') && document.querySelectorAll('#finished button[data-id]').length===4`));
   assert.match(await evaluate(`document.querySelector('#finished small').textContent`),/全部进度 4\/15.*当前筛选 2\/7/);
   await screenshot('finished-filtered');
   await evaluate(`fixture.tasks=fixture.tasks.filter(t=>t.id==='t13');fire('data')`);await settle();
   assert.ok(await evaluate(`document.querySelector('#finished[open] [data-id=t13]') && !document.body.innerText.includes('0/0')`));
-  await click('#finished .close');await size(1150,760);
-  assert.equal(await evaluate(`document.querySelectorAll('[data-act=reset]').length`),1);
-  await screenshot('empty-filter');await click('[data-act=reset]');
+  await click('#finished .close');
+  for (const [width,language,dark] of [[320,'en',true],[1150,'zh',false]]) {
+    await size(width,680);
+    await evaluate(`nt.context.language=${JSON.stringify(language)};nt.context.theme.dark=${dark};fire('context')`);
+    await settle();
+    assert.ok(await evaluate(`(() => {
+      const root=document.querySelector('#app'),empty=root.querySelector('.panel .empty');
+      return root.querySelector('.controls').nextElementSibling.matches('.tray') && !root.querySelector('.chips,.scope,.filtered,[data-act=reset],.row')
+        && root.querySelector('[data-range=today]').getAttribute('aria-pressed')==='true'
+        && empty.textContent.includes(${JSON.stringify(language==='en'?'Add task':'添加事项')})
+        && empty.clientHeight<=62 && root.scrollWidth<=root.clientWidth;
+    })()`));
+  }
+  await screenshot('empty-filter');
+  await evaluate(`log.choose.push('reset')`);await click('.tune');
+  assert.ok(await evaluate(`log.options.some(o=>o.value==='reset' && o.label==='清除筛选') && document.querySelector('[data-range=all]').getAttribute('aria-pressed')==='true'`));
   assert.equal(await evaluate(`document.querySelector('.progress strong').textContent`),'1');
   assert.ok(await evaluate(`document.querySelector('.tray .done') && !document.querySelector('.filtered')`));
   await evaluate(`log.choose.push('done')`);await click('.tune');await click('[data-range=none]');
-  assert.ok(await evaluate(`!document.querySelector('.filtered') && document.querySelector('.scope').textContent.includes('1/1')`));
+  assert.ok(await evaluate(`!document.querySelector('.chips,.scope,.filtered') && document.querySelector('[data-range=none]').getAttribute('aria-pressed')==='true'`));
   await evaluate(`fixture.tasks=[];fire('data')`);await click('.progress');
   assert.ok(await evaluate(`document.querySelector('#finished p') && !document.body.innerText.includes('0/0')`));
 }

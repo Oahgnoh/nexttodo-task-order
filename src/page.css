@@ -47,12 +47,11 @@
   color:var(--on-selected); background:var(--selected);
 }
 .chips {display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin:-2px 0 10px}
-.scope {margin-left:auto; font-size:.82em; color:var(--muted)}
 #app .chip {font-size:.85em; max-width:100%; min-height:40px; padding-inline:12px 8px}
 .chip span {overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
 .chip .io {width:16px; height:16px}
 @media (min-width:1031px) {
-  .wide .clear-folder,.wide .chips:not(:has(.clear-star,.scope)) {display:none}
+  .wide .clear-folder,.wide .chips:not(:has(.clear-star)) {display:none}
 }
 
 /* The quadrant, not the individual task, is the card. */
@@ -126,9 +125,7 @@
 .empty .empty-icon {width:26px; height:26px; color:var(--tone); opacity:.42}
 .empty span {display:flex; align-items:center; gap:4px}
 .empty span .io {width:16px; height:16px}
-#app:has(.filtered) .empty {flex-direction:row; gap:5px; min-height:62px}
-#app .filtered {display:flex; width:100%; flex-wrap:wrap; gap:8px; margin-bottom:10px; font-size:.88em; color:var(--muted)}
-.filtered strong {color:var(--nt-primary); font-weight:500}
+#app .empty.is-short {flex-direction:row; gap:5px; min-height:62px}
 #app .more {color:var(--accent); font-size:.88em; margin-top:2px}
 .more .io {width:16px; height:16px}
 .more[aria-expanded=true] .io {transform:rotate(180deg)}

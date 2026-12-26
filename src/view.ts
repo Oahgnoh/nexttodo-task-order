@@ -41,13 +41,13 @@ export function paint(root: HTMLElement, board: Board, view: View) {
   const { data, pinned, rules } = board;
   const { filter, active, focus, narrow, compact } = view;
   const today = localDay();
-  const { groups, counts, total, completed, todayCount, allTotal } = group(data, pinned, { ...filter, ...rules }, today);
+  const { groups, counts, total, todayCount, allTotal } = group(data, pinned, { ...filter, ...rules }, today);
   const names = quadrantNames();
   const hints = quadrantHints();
   const folders = paths(data);
   const rootTitle = rootName(board);
   const folder = filter.folder === 'root' ? rootTitle : folders.get(filter.folder) || allFolders();
-  const filtered = hasFilters(filter);
+  const noMatches = hasFilters(filter) && !total;
   const selection = narrow ? active : focus;
   const destination = view.inbox ? 4 : selection;
   const ranges = {all: tr('全部', 'All'), today: tr('今天', 'Today'), week: tr('近 7 天', '7 days'), none: tr('无日期', 'No date')};
@@ -78,9 +78,6 @@ export function paint(root: HTMLElement, board: Board, view: View) {
   }
   const chips = (filter.starOnly ? chip('clear-star',tr('只看标星','Starred only')) : '')
     + (filter.folder ? chip('clear-folder',folder) : '');
-  const noMatches = filtered && !total;
-  const scope = filtered && total ? `<span class="scope">${tr('筛选进度','Filtered progress')} ${completed}/${total}</span>` : '';
-  const emptyFilter = noMatches ? `<button class="filtered" data-act="reset"><span>${tr('没有匹配的事项', 'No matching tasks')}</span><strong>${resetLabel()}</strong></button>` : '';
 
   function row(t: Item, bucket: number) {
     const done = isDone(t);
@@ -115,7 +112,7 @@ export function paint(root: HTMLElement, board: Board, view: View) {
     const expanded = i === 4 && view.inboxExpanded;
     const limit = expanded || selection === i ? items.length : collapsed;
     if (!items.length) {
-      return `<button class="empty" data-act="add" ${label(`${addLabel()} · ${names[i]}`)}>${icon(quadrantIcons[i],'empty-icon')}<span>${icon('plus')}${noMatches ? '' : addLabel()}</span></button>`;
+      return `<button class="empty${noMatches ? ' is-short' : ''}" data-act="add" ${label(`${addLabel()} · ${names[i]}`)}>${icon(quadrantIcons[i],'empty-icon')}<span>${icon('plus')}${addLabel()}</span></button>`;
     }
     const toggle = items.length > collapsed && selection !== i
       ? `<button class="more" data-act="more" aria-expanded="${expanded}">${expanded ? tr('收起列表', 'Show fewer') : tr(`查看其余 ${items.length - collapsed} 项`, `Show ${items.length - collapsed} more`)}${icon(i === 4 ? 'down' : 'expand')}</button>` : '';
@@ -134,7 +131,7 @@ export function paint(root: HTMLElement, board: Board, view: View) {
   root.className = `${narrow ? 'narrow' : 'wide'}${compact ? ' compact' : ''}`;
   root.innerHTML = `${symbols}
     <div class="controls">${narrow ? actions + tools : tools + actions}</div>
-    ${chips || scope ? `<div class="chips">${chips}${scope}</div>` : ''}${emptyFilter}
+    ${chips ? `<div class="chips">${chips}</div>` : ''}
     ${view.inbox ? `<section class="tray" data-q="4"><header><strong>${names[4]}</strong><span class="hint">${narrow ? tr(`剩余 ${counts[4]} 项`, `${counts[4]} left`) : tr('拖到下方象限，或点右侧图标分配', 'Drag to a quadrant or use the right-hand control')}</span>${groups[4].length ? `<button data-act="add" ${label(tr('添加到待分配','Add to Inbox'))}>${icon('plus')}</button>` : ''}<button data-act="inbox" ${label(tr('收起', 'Collapse'))}>${icon('close')}</button></header><div class="stack">${stack(4)}</div></section>` : ''}
     ${narrow ? `<nav class="tiles${counts.slice(0,4).some(n => n >= 100) ? ' many' : ''}" aria-label="${tr('选择象限', 'Choose quadrant')}">${hints.map((_,i) => `<button class="tile" data-q="${i}" data-act="tile" aria-pressed="${active === i}" tabindex="${active === i ? 0 : -1}">${head(i)}</button>`).join('')}</nav>` : ''}
     <div class="board${selection !== null ? ' single' : ''}">${hints.map((_,i) => panel(i)).join('')}</div>`;

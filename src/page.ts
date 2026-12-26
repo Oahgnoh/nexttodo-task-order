@@ -410,7 +410,7 @@ async function click(b: HTMLElement) {
       return;
     }
     case 'add': return add(q);
-    case 'reset': case 'options': case 'folder': case 'sort': return menu(b, act);
+    case 'options': case 'folder': case 'sort': return menu(b, act);
   }
   draw();
 }
