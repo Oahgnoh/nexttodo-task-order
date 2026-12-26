@@ -158,7 +158,22 @@ async function checkHostTheme(selector,light,dark) {
       color:mode?'rgb(245, 246, 247)':'rgb(32, 38, 48)',oldThemeAccess:false});
   }
 }
+async function checkToolbar(){
+  const row=await evaluate(`(() => {
+    const groups=document.querySelector('.ranges'), range=groups.getBoundingClientRect();
+    const tune=document.querySelector('.tune').getBoundingClientRect();
+    const segments=[...groups.shadowRoot.querySelectorAll('button')];
+    return {
+      aligned:Math.abs(range.y+range.height/2-tune.y-tune.height/2)<1,
+      fits:range.left>=0 && range.right<=tune.left && tune.right<=innerWidth,
+      target:tune.width>=44 && tune.height>=44,
+      readable:segments.length===4 && segments.every(b=>b.getBoundingClientRect().height>=40 && b.scrollWidth<=b.clientWidth+1)
+    };
+  })()`);
+  assert.deepEqual(row,{aligned:true,fits:true,target:true,readable:true});
+}
 async function checkLayout(width){
+  await checkToolbar();
   const metrics=await evaluate(`(() => {
     const rect=s=>document.querySelector(s).getBoundingClientRect();
     const native=[...document.querySelectorAll('.ranges,.tray-btn')].flatMap(el=>[...el.shadowRoot.querySelectorAll('button')]);
@@ -270,6 +285,7 @@ async function checkDailyList() {
     await size(width,680);
     await evaluate(`nt.context.language=${JSON.stringify(language)};nt.context.theme.dark=${dark};fire('context')`);
     await settle();
+    await checkToolbar();
     assert.ok(await evaluate(`(() => {
       const root=document.querySelector('#app'),empty=root.querySelector('.panel .empty');
       return root.querySelector('.controls').nextElementSibling.matches('.tray') && !root.querySelector('.chips,.scope,.filtered,[data-act=reset],.row')
@@ -500,7 +516,7 @@ async function verify(){
   assert.equal(await evaluate('document.querySelector(".progress strong").textContent'),'3');
   assert.equal(await evaluate('document.querySelectorAll(".panel .row").length'),10);
   assert.equal(await evaluate('log.writes.length+log.ops.length'),0);
-  for(const [w,h,scale,shot] of [[1150,710,2,'desktop'],[950,740],[768,700],[430,820],[390,550,2,'mobile'],[320,650]]){
+  for(const [w,h,scale,shot] of [[1150,710,2,'desktop'],[950,740],[768,700],[430,820],[390,550,2,'mobile'],[375,700],[360,700],[336,650],[320,650]]){
     await size(w,h,scale);
     assert.equal(await evaluate('document.querySelectorAll(".panel").length'),w>760?4:1);
     assert.equal(await evaluate('document.querySelectorAll(".tile").length'),w>760?0:4);
@@ -571,7 +587,7 @@ async function verify(){
   await evaluate(`nt.context.language='en';nt.context.theme.dark=true;fire('context')`);await settle();
   assert.match(await evaluate('document.querySelector(".title").innerText'),/Do now/);await screenshot('dark');
   await click('.tray-btn');
-  for (const w of [1031,881,761,390]) {await size(w,740);await checkLayout(w)}
+  for (const w of [1031,881,761,336,360,375,390]) {await size(w,740);await checkLayout(w)}
   await screenshot('dark-mobile');await size(1140,780);
   await evaluate(`fixture.tasks=Array.from({length:300},(_,i)=>({...fixture.tasks[0],id:'a'+i,title:'<b>Long</b> '.repeat(30)}));fire('data')`);
   const longLines=await evaluate(`(() => {const el=document.querySelector('.task-title .text');return el.clientHeight/parseFloat(getComputedStyle(el).lineHeight)})()`);

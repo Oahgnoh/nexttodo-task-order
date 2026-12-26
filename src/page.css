@@ -187,9 +187,16 @@ html:has(dialog[open]) {overflow:hidden}
 .narrow .primary span {display:none}
 .narrow .toolbar {gap:6px}
 .narrow .ranges {flex:1; min-inline-size:0}
-.narrow .toolbar {flex-wrap:wrap; justify-content:flex-end}
-.narrow .toolbar .ranges {flex-basis:min(312px, 100%)}
-.narrow .toolbar .tools {flex:none}
+.narrow .tools {flex:none}
+/* The native segments have fixed inner padding. Fit their labels without shrinking
+   the 44px settings target or losing the row's touch height. */
+@container actions (max-width:361px) {
+  .narrow .toolbar {gap:2px}
+  .narrow .ranges {zoom:.92; align-self:stretch}
+}
+@container actions (max-width:337px) {
+  .narrow .ranges {zoom:.85}
+}
 .tiles {--pad:5px; --inner:max(0px,calc(var(--radius) - var(--pad))); display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:4px; margin-bottom:12px; padding:var(--pad); container:switches / inline-size}
 #app.narrow .tiles:not(.stuck) {--pad:3px; row-gap:3px; margin-bottom:6px}
 #app .tile {min-height:44px; justify-content:flex-start; gap:7px; padding:4px 9px; border-radius:var(--nt-radius-small,10px); white-space:nowrap}
