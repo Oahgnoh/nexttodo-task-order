@@ -157,17 +157,17 @@
 
 /* The same chooser sits within thumb reach on phones and in the center on wide screens. */
 html:has(dialog[open]) {overflow:hidden}
-:is(#assign,#finished),:is(#assign,#finished) * {box-sizing:border-box}
-#assign,#finished {
+#assign,#assign * {box-sizing:border-box}
+#assign {
   position:fixed; inset:0; margin:auto; padding:0; width:min(430px,100%); max-width:100%; max-height:95%;
   border:0; border-radius:var(--sheet-radius); background:var(--raised); overflow:hidden;
   font:inherit; overscroll-behavior:contain; box-shadow:var(--nt-card-edge);
 }
-:is(#assign,#finished)::backdrop {background:color-mix(in srgb,var(--nt-outline) 22%,transparent); -webkit-backdrop-filter:brightness(.72); backdrop-filter:brightness(.72)}
+#assign::backdrop {background:color-mix(in srgb,var(--nt-outline) 22%,transparent); -webkit-backdrop-filter:brightness(.72); backdrop-filter:brightness(.72)}
 @media not (prefers-reduced-transparency:reduce) {
-  :is(#assign,#finished)::backdrop {-webkit-backdrop-filter:brightness(.72) blur(4px); backdrop-filter:brightness(.72) blur(4px)}
+  #assign::backdrop {-webkit-backdrop-filter:brightness(.72) blur(4px); backdrop-filter:brightness(.72) blur(4px)}
 }
-.narrow ~ :is(#assign,#finished) {margin:auto auto 0; border-radius:var(--sheet-radius) var(--sheet-radius) 0 0}
+.narrow ~ #assign {margin:auto auto 0; border-radius:var(--sheet-radius) var(--sheet-radius) 0 0}
 #assign section {max-height:94vh; max-height:94dvh; overflow:auto; overscroll-behavior:contain; padding:14px clamp(12px,4vw,20px) 20px}
 .narrow ~ #assign section {padding-bottom:calc(16px + env(safe-area-inset-bottom))}
 #assign header {display:flex; align-items:flex-start; gap:8px; margin-bottom:15px}
@@ -176,23 +176,10 @@ html:has(dialog[open]) {overflow:hidden}
 #assign-task {display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; overflow-wrap:anywhere; font-size:1.07em; font-weight:600; line-height:1.4}
 #assign-current {display:block; margin-top:5px; font-size:.85em; line-height:1.4; color:var(--muted); overflow-wrap:anywhere}
 #assign-current b {color:var(--accent); font-weight:600}
-:is(#assign,#finished) button {margin:0; border:0; font:inherit; white-space:normal; color:inherit; cursor:pointer; touch-action:manipulation; -webkit-tap-highlight-color:transparent}
-:is(#assign,#finished) button:focus-visible {outline:2px solid var(--nt-primary); outline-offset:2px}
-:is(#assign,#finished) .close {display:grid; flex:none; place-items:center; width:44px; height:44px; padding:0; margin-right:-4px; border-radius:50%; background:none; color:var(--muted); box-shadow:none}
-:is(#assign,#finished) .close:is(:hover,:active) {background:var(--nt-press)}
-
-/* Daily history scrolls independently, keeping its summary and exit in reach. */
-.finished-body {display:flex; flex-direction:column; max-height:86vh; max-height:86dvh; padding-bottom:env(safe-area-inset-bottom)}
-#finished header {display:flex; align-items:flex-start; justify-content:space-between; gap:8px; padding:16px 20px 12px; border-bottom:1px solid var(--rule)}
-#finished small {display:block; margin-top:4px; color:var(--muted); font-size:.83em}
-.finished-list {overflow:auto; overscroll-behavior:contain; scroll-padding-block:6px; padding:0 12px 12px}
-.finished-list h3 {display:flex; align-items:center; gap:7px; margin:16px 8px 4px; color:var(--accent); font-weight:600; font-size:.9em}
-.finished-list h3 span {font-weight:400; color:var(--muted)}
-#finished .finished-list button {display:flex; align-items:flex-start; gap:8px; text-align:start; background:none; width:100%; min-height:44px; padding:10px 8px; border-radius:var(--nt-radius-small,10px); line-height:1.45; overflow-wrap:anywhere}
-.finished-list bdi {min-width:0}
-#finished .finished-list button:is(:hover,:active) {background:var(--nt-press)}
-.finished-list button .io {margin-top:.22em; width:16px; height:16px; color:var(--muted)}
-.finished-list p {margin:36px 0; text-align:center; color:var(--muted)}
+#assign button {margin:0; border:0; font:inherit; white-space:normal; color:inherit; cursor:pointer; touch-action:manipulation; -webkit-tap-highlight-color:transparent}
+#assign button:focus-visible {outline:2px solid var(--nt-primary); outline-offset:2px}
+#assign .close {display:grid; flex:none; place-items:center; width:44px; height:44px; padding:0; margin-right:-4px; border-radius:50%; background:none; color:var(--muted); box-shadow:none}
+#assign .close:is(:hover,:active) {background:var(--nt-press)}
 
 /* Phone: keep the four switches visible, with one list below the selection. */
 .narrow .controls {display:grid; grid-template-columns:minmax(0,1fr); gap:4px; padding:2px 0 4px; container:actions / inline-size}

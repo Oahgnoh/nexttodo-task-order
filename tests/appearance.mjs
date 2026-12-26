@@ -98,18 +98,6 @@ export async function checkAppearance({size,load,click,evaluate,settle,screensho
   assert.ok(await evaluate(`[...document.querySelectorAll('.controls button,.tile')]
     .every(b=>b.getBoundingClientRect().height>=44)`));
   await evaluate(`document.body.style.fontSize='';nt.context.language='zh';fire('context')`);await size(390,740);
-  await click('.progress');
-  await evaluate(`fixture.tasks[11].title='很长的完成记录'.repeat(25);fire('data')`);await settle();
-  for (const dark of [true,false]) {
-    await theme(dark,false);
-    const daily=await surface('#finished');
-    assert.ok(daily.fits && daily.alpha===255);
-    await contrast('#finished small,#finished h3,#finished bdi');
-    assert.ok(await evaluate(`document.querySelector('.finished-list').scrollWidth<=document.querySelector('.finished-list').clientWidth+1`));
-    assert.ok(await evaluate(`(() => {const list=document.querySelector('.finished-list');list.scrollTop=list.scrollHeight;const last=list.querySelector('button[data-id="t12"]');const r=last.getBoundingClientRect(),l=list.getBoundingClientRect();return r.bottom<=l.bottom+1&&r.top>=l.top-1})()`));
-    assert.equal(await evaluate(`new Set([...document.querySelectorAll('.finished-list h3')].map(h=>getComputedStyle(h).color)).size`),2);
-  }
-  await screenshot('glass-finished');await click('#finished .close');
   await evaluate(`fixture.tasks.push(...Array.from({length:30},(_,i)=>({...fixture.tasks[0],id:'long'+i})));fire('data')`);
   await evaluate('scrollTo(0,500)');await settle();
   assert.equal((await surface('.tiles.stuck')).alpha,255);
@@ -119,9 +107,7 @@ export async function checkAppearance({size,load,click,evaluate,settle,screensho
   assert.equal(await evaluate(`document.querySelector('.single header').getBoundingClientRect().top`),0);
   assert.ok(await evaluate(`(() => {const rect=s=>document.querySelector(s).getBoundingClientRect();
     return Math.abs(rect('.single header').width-rect('.single .panel').width)<1;})()`));
-  await click('.progress');await theme(true);
-  const desk=await surface('#finished');assert.ok(desk.fits && desk.radius===desk.bottomRadius && desk.alpha===255);
-  await click('#finished .close');await click('.row .move');
+  await click('.row .move');
   await size(320,290);await evaluate(`document.body.style.fontSize='20px';nt.context.language='en';fire('context')`);await settle();
   assert.ok((await surface('#assign')).fits);
   assert.ok(await evaluate(`Array.from(document.querySelectorAll('#assign button')).every(b=>b.scrollWidth<=b.clientWidth+1)`));

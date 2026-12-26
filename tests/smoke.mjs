@@ -244,11 +244,10 @@ async function checkAssignment(){
 async function checkDailyList() {
   await size(390,680);await load('index','.panel');
   await click('.progress');
-  assert.equal(await evaluate(`document.querySelector('#finished small').textContent`),'全部进度 3/15');
-  assert.deepEqual(await evaluate(`[...document.querySelectorAll('#finished button[data-id]')].map(b=>b.dataset.id).sort()`),['t10','t11','t12']);
-  await click('#finished [data-id=t11]');assert.equal(await evaluate('log.open.at(-1)'),'t11');
-  await evaluate('window.back()');await settle();
-  assert.ok(await evaluate(`!document.querySelector('#finished').open && document.querySelector('.tile[aria-pressed=true]').dataset.q==='0'`));
+  assert.deepEqual(await evaluate(`log.dialogs.at(-1)`),['finished',{title:'今日完成',args:{filter:{range:'all',folder:'',sort:'due',starOnly:false,done:false}}}]);
+  assert.ok(await evaluate(`!document.querySelector('#finished') && !window.back && !log.open.length && document.querySelector('.tile[aria-pressed=true]').dataset.q==='0'`));
+  await evaluate(`window.dialogResult={id:'t11'}`);await click('.progress');
+  assert.deepEqual(await evaluate('log.open'),['t11']);
   await click('.tray-btn');await click('.tray .complete');
   assert.equal(await evaluate(`document.querySelector('.progress strong').textContent`),'4');
   await evaluate(`log.choose.push('done')`);await click('.tune');
@@ -256,12 +255,8 @@ async function checkDailyList() {
   await click('[data-range=today]');
   assert.ok(await evaluate(`document.querySelector('.controls').nextElementSibling.matches('.tray') && !document.querySelector('.chips,.scope,.filtered')`));
   await click('.progress');
-  assert.ok(await evaluate(`document.querySelector('#finished[open] [data-q="4"] [data-id]') && document.querySelectorAll('#finished button[data-id]').length===4`));
-  assert.match(await evaluate(`document.querySelector('#finished small').textContent`),/全部进度 4\/15.*当前筛选 2\/7/);
-  await screenshot('finished-filtered');
+  assert.equal(await evaluate('log.dialogs.at(-1)[1].args.filter.range'),'today');
   await evaluate(`fixture.tasks=fixture.tasks.filter(t=>t.id==='t13');fire('data')`);await settle();
-  assert.ok(await evaluate(`document.querySelector('#finished[open] [data-id=t13]') && !document.body.innerText.includes('0/0')`));
-  await click('#finished .close');
   for (const [width,language,dark] of [[320,'en',true],[1150,'zh',false]]) {
     await size(width,680);
     await evaluate(`nt.context.language=${JSON.stringify(language)};nt.context.theme.dark=${dark};fire('context')`);
@@ -282,7 +277,42 @@ async function checkDailyList() {
   await evaluate(`log.choose.push('done')`);await click('.tune');await click('[data-range=none]');
   assert.ok(await evaluate(`!document.querySelector('.chips,.scope,.filtered') && document.querySelector('[data-range=none]').getAttribute('aria-pressed')==='true'`));
   await evaluate(`fixture.tasks=[];fire('data')`);await click('.progress');
-  assert.ok(await evaluate(`document.querySelector('#finished p') && !document.body.innerText.includes('0/0')`));
+  assert.equal(await evaluate(`log.dialogs.at(-1)[0]`),'finished');
+}
+async function checkFinishedDialog() {
+  await size(390,680);await load('finished','.finished-summary');
+  assert.match(await evaluate('document.querySelector(".finished-summary").textContent'),/全部进度 3\/15/);
+  assert.deepEqual(await evaluate('[...document.querySelectorAll(".finished-task")].map(e=>e.dataset.id).sort()'),['t10','t11','t12']);
+  await evaluate(`nt.context.args={filter:{range:'today'}};fixture.tasks.find(t=>t.id==='t13').done_at=Date.now();fire('context')`);await settle();
+  assert.match(await evaluate('document.querySelector(".finished-summary").textContent'),/全部进度 4\/15.*当前筛选 2\/7/);
+  assert.ok(await evaluate(`!!document.querySelector('[data-q="4"] [data-id=t13]') && !!document.getElementById('check')`));
+  await evaluate(`document.querySelector('[data-id=t11]').focus();
+    const getData=nt.data;let release;
+    nt.data=async()=>{const data=await getData();await new Promise(r=>release=r);return data};
+    fire('data');window.updateFinished=()=>{nt.data=getData;fixture.tasks[11].title='<long>'.repeat(55);fire('data');release()}`);
+  await settle();await evaluate('updateFinished()');await settle();
+  assert.equal(await evaluate(`document.activeElement.dataset.id`),'t11');
+  assert.equal(await evaluate(`document.querySelector('[data-id=t11] bdi').textContent`),'<long>'.repeat(55));
+  assert.equal(await evaluate(`document.querySelectorAll('[data-id=t11] bdi > *').length`),0);
+  for (const [w,h,lang,dark,glass] of [[320,290,'en',true,true],[960,680,'zh',false,false]]) {
+    await size(w,h);await evaluate(`nt.context.language='${lang}';nt.context.theme.dark=${dark};nt.context.theme.base=${glass ? "'glass'" : "''"};fire('context')`);await settle();
+    const metrics=await evaluate(`(() => {
+      const row=document.querySelector('[data-id=t11]');row.scrollIntoView({block:'center'});
+      const r=row.getBoundingClientRect(), hit=document.elementFromPoint(r.left+20,Math.min(r.bottom-1,innerHeight-1));
+      return {lang:document.documentElement.lang,glass:document.documentElement.hasAttribute('data-glass'),
+        fits:document.documentElement.scrollWidth<=innerWidth && row.scrollWidth<=row.clientWidth+1 && row.clientHeight>=44,
+        reachable:row.contains(hit),text:getComputedStyle(row).color};
+    })()`);
+    assert.deepEqual(metrics,{lang:lang==='en'?'en':'zh-CN',glass,fits:true,reachable:true,text:dark?'rgb(245, 246, 247)':'rgb(32, 38, 48)'});
+    assert.match(await evaluate('document.querySelector(".finished-summary").textContent'),lang==='en'?/Done today.*Filtered/s:/今日已完成.*当前筛选/s);
+    await screenshot(dark?'finished-narrow-glass':'finished-wide');
+  }
+  await evaluate(`window.closeFailures=1`);await click('[data-id=t11]');
+  assert.match(await evaluate('log.toast.at(-1)'),/无法打开事项/);
+  await click('[data-id=t11]');assert.deepEqual(await evaluate('log.close'),[{id:'t11'}]);
+  await evaluate(`fixture.tasks=[];fire('data')`);await settle();
+  assert.match(await evaluate(`document.querySelector('.finished-empty').textContent`),/没有已完成/);
+  assert.ok(await evaluate(`!document.body.innerText.includes('0/0')`));
 }
 async function checkRepeatCompletionDay() {
   const cases = [
@@ -392,6 +422,7 @@ async function verify(){
   const page=plugin.pages.find(p=>p.id==='matrix');
   assert.deepEqual(page.title,plugin.name);
   assert.equal(page.icon,plugin.icon);
+  assert.deepEqual(plugin.dialogs.find(d=>d.id==='finished'),{id:'finished',file:'finished.html'});
   const endpoint=path.join(profile,'DevToolsActivePort');
   for(let i=0;i<150 && !existsSync(endpoint);i++) { if(proc.exitCode!=null) throw Error('Renderer exit '+proc.exitCode);await wait(80); }
   const port=Number(readFileSync(endpoint,'utf8').split('\n')[0]);
@@ -565,11 +596,9 @@ async function verify(){
     ];
     memory.clear();fire('data');
   })()`);await settle();await click('.progress');
-  assert.ok(await evaluate(`document.querySelector('#finished[open] [data-id=finished]').getBoundingClientRect().bottom<innerHeight`));
-  assert.match(await evaluate('document.querySelector("#finished-title").textContent'),/今日已完成 · 1/);
+  assert.equal(await evaluate(`document.querySelector('.progress strong').textContent`),'1');
+  assert.equal(await evaluate(`log.dialogs.at(-1)[0]`),'finished');
   assert.equal(await evaluate('document.querySelectorAll(`.panel[data-q="1"] .row`).length'),3);
-  await keyboard('#finished .close','Escape');
-  assert.equal(await evaluate(`document.activeElement.matches('.progress') && !window.back`),true);
   await evaluate(`log.choose.push('done')`);await click('.tune');
   assert.equal(await evaluate(`document.querySelectorAll('.panel .row').length`),3);
   await click('.more');assert.match(await evaluate('document.querySelector(".done-heading").textContent'),/今日已完成 · 1/);
@@ -577,6 +606,7 @@ async function verify(){
   await evaluate('fixture.tasks=[];fire("data")');assert.equal(await evaluate('document.querySelectorAll(".panel .empty").length'),4);
   await click('.panel[data-q="2"] .empty');assert.equal(await evaluate('log.dialogs.at(-1)[1].args.q'),2);
   await checkDailyList();
+  await checkFinishedDialog();
   await checkRepeatCompletionDay();
   await checkCompact();
   await checkPinCache();

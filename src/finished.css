@@ -1,0 +1,28 @@
+@import './quadrants.css';
+
+* { box-sizing: border-box; }
+html { scroll-padding-block: 4px; }
+body { margin: 0; }
+#finished {
+  width: min(100%, 620px);
+  margin-inline: auto;
+  padding: var(--nt-space, 8px) var(--nt-card-margin, 16px) max(16px, env(safe-area-inset-bottom));
+}
+.finished-summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; margin: 0 0 12px; }
+.finished-summary strong { color: var(--nt-primary); font-size: .96em; font-weight: 650; }
+.finished-summary small { color: var(--muted); font-size: .83em; }
+.finished-list { display: flex; flex-direction: column; gap: 16px; }
+.finished-section { min-width: 0; }
+.finished-section h2 { display: flex; align-items: center; gap: 7px; margin: 0 8px 4px; color: var(--accent); font-size: .9em; font-weight: 600; }
+.finished-section h2 .io { width: 18px; height: 18px; }
+.finished-section h2 small { color: var(--muted); font-size: 1em; font-weight: 400; }
+.finished-task {
+  display: flex; align-items: flex-start; gap: 8px; width: 100%; min-height: 44px;
+  margin: 0; border: 0; padding: 10px 8px; border-radius: var(--nt-radius-small, 10px);
+  font: inherit; text-align: start; white-space: normal; color: inherit; background: none; cursor: pointer;
+}
+.finished-task:is(:hover, :active) { background: var(--nt-press); }
+.finished-task:focus-visible { outline: 2px solid var(--nt-primary); outline-offset: -2px; }
+.finished-task .io { flex: none; width: 16px; height: 16px; margin-top: .22em; color: var(--muted); }
+.finished-task bdi { min-width: 0; overflow-wrap: anywhere; }
+.finished-empty { margin: 36px 0; color: var(--muted); text-align: center; }

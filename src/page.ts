@@ -2,7 +2,7 @@ import { assign, collapsedLimit, group, isDone, localDay, overviewLimit, type It
 import { localize, navigateChoices, problem, quadrantNames, tr } from './shared';
 import { keyFor, markDone, paths, readBoard, setPin } from './store';
 import { createPicker } from './picker';
-import { createFinished } from './finished';
+import { openFinished } from './finished';
 import { addLabel, allFolders, clearDueCache, doneLabel, paint, resetLabel,
   rootName, rulesLabel, sortNames, type Board, type View } from './view';
 import './page.css';
@@ -23,7 +23,6 @@ let back: (() => void) | undefined;
 type Reveal = { id: string };
 let undo: (() => Promise<Reveal | void>) | undefined;
 let messageTimer: number;
-const finished = createFinished(id => void run(() => nt.ui.open(id)));
 const picker = createPicker((id, q) => {
   const task = board?.data.tasks.find(t => t.id === id);
   if (task) void run(() => move(task, q));
@@ -67,7 +66,6 @@ function draw() {
   paint(root, board, view);
   if (view.narrow) shrinkTiles();
   picker.sync(board);
-  finished.sync(board, view);
   if (target) {
     const next = root.querySelector<HTMLElement>(target) ?? root.querySelector<HTMLElement>('.tile[aria-pressed=true]')
       ?? root.querySelector<HTMLElement>('.ranges [aria-pressed=true]');
@@ -114,7 +112,6 @@ async function drain() {
         if (dirty) continue;
         board = undefined;
         picker.close();
-        finished.close();
         dragging = undefined;
         clearHighlight();
         dismiss();
@@ -389,7 +386,7 @@ async function click(b: HTMLElement) {
     case 'range': view.filter.range = range as View['filter']['range']; break;
     case 'clear-star': view.filter.starOnly = false; break;
     case 'clear-folder': view.filter.folder = ''; break;
-    case 'finished': return finished.sync(board, view, true);
+    case 'finished': return openFinished(view);
     case 'inbox': view.inbox = !view.inbox; break;
     case 'zoom': zoom(view.focus === null ? q! : null); break;
     case 'tile': {
