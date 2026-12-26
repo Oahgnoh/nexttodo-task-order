@@ -8,9 +8,33 @@ function mount(css) {
   host.style.cssText='padding:12px;background:var(--nt-group);border-radius:24px;margin:12px;overflow:hidden';
   document.body.append(host);
   const shadow=host.attachShadow({mode:'open'});
+  // NextTodo desktop.css: even one card occupies just one auto-fill track.
+  // The 340px desktop widget and 360px tray leave 126px and 136px respectively.
+  const panel=document.createElement('div');
+  panel.innerHTML='<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin:0 12px"><div style="overflow:hidden;background:var(--nt-group)"><div class="plugin-card" style="position:relative;height:100%;padding:12px 14px;overflow:hidden;contain:layout paint"><div class="pc-own" style="position:relative;height:100%;container-type:inline-size"></div></div></div></div>';
+  const own=panel.querySelector('.pc-own'), desktop=own.attachShadow({mode:'open'});
+  const sheet=new CSSStyleSheet();sheet.replaceSync(css);desktop.adoptedStyleSheets=[sheet];
+  window.desktopCard=width=>{
+    document.body.style.cssText='margin:0';
+    document.body.replaceChildren(panel);panel.style.width=width+'px';
+    desktop.innerHTML=published.card.html;
+    const all=s=>[...desktop.querySelectorAll(s)];
+    const cells=all('.cell').map(e=>e.getBoundingClientRect());
+    const rows=all('.entry');
+    const titles=all('.task').map(e=>e.clientWidth);
+    const clipped=all('.matrix,.head,.label,.head b,.cell,.vacant,.entry,.mast,.metric,.metric b').filter(e=>e.offsetWidth && (e.scrollWidth>e.clientWidth+1 || e.scrollHeight>e.clientHeight+1));
+    return {width,inner:own.clientWidth,height:own.clientHeight,columns:new Set(cells.map(r=>r.left)).size,
+      summary:all('.metric b').filter(e=>e.clientWidth>0).length,
+      labels:all('.label').filter(e=>e.clientHeight>=11).length,
+      clipped:clipped.map(e=>e.className||e.tagName),
+      rows:rows.length,shown:rows.filter(e=>e.clientHeight>=15).length,
+      titleWidth:titles.length?Math.min(...titles):null,
+      bottom:Math.ceil(cells[3].bottom-own.getBoundingClientRect().top)};
+  };
   window.showCard=(width,height,nested=false)=>{
     // A short menu may scroll a natural-height desktop card. Its height must
     // not be mistaken for the height of a fixed-size widget.
+    document.body.replaceChildren(host);
     document.body.style.containerType=nested?'size':'normal';
     document.body.style.height=nested?'180px':'auto';
     host.style.width=width+'px';
@@ -35,13 +59,25 @@ export async function checkCard({plugin,root,size,load,evaluate,click,settle,scr
   assert.equal(plugin.background,'background.html');
   const css=readFileSync(join(root,'dist/plugin',plugin.cards.css),'utf8');
   assert.ok(Buffer.byteLength(css)<=8192);
-  await size(420,360,2);await load('background','body');
+  await size(420,410,2);await load('background','body');
   const published=await evaluate('window.published');
   assert.equal(published.name,'quadrants');assert.equal(published.card.title,'事序 · 四象限');
   assert.equal(published.card.value,'12 项待办');
   assert.equal(published.card.progress,3/15);assert.match(published.card.text,/待分配 2/);
   assert.match(published.card.html,/逾期/);assert.match(published.card.html,/10:30/);
   await evaluate(`(${mount})(${JSON.stringify(css)})`);
+  const checkDesktop=async width=>{
+    const info=await evaluate(`desktopCard(${width})`), detail=JSON.stringify(info);
+    assert.deepEqual(info.clipped,[],detail);
+    assert.equal(info.summary,2,detail);assert.equal(info.labels,4,detail);
+    assert.equal(info.shown,info.rows,detail);
+    assert.ok(info.titleWidth===null||info.titleWidth>=72,detail);
+    assert.ok(info.height>=286 && info.bottom<=info.height+1,detail);
+    assert.equal(info.columns,info.inner<=224?1:2,detail);
+  };
+  await checkDesktop(340);
+  await screenshot('card-widget-340');
+  await checkDesktop(360);
   const check=async (width,height,visible,nested=false)=>{
     const info=await evaluate(`showCard(${width},${height},${nested})`);
     assert.deepEqual(info.clipped,[],`${width}×${height}: ${JSON.stringify(info)}`);
@@ -77,6 +113,7 @@ export async function checkCard({plugin,root,size,load,evaluate,click,settle,scr
     assert.match(card.html,/&lt;b&gt;&amp;/);assert.doesNotMatch(card.html,/not-published|<script|<use |href=/);
     assert.equal(card.value,lang==='zh'?'99+ 项待办':'99+ open');
     assert.equal((card.html.match(/class="entry"/g)??[]).length,12);
+    for (const width of [280,320,331,332,340,360,396,420,480,490,640]) await checkDesktop(width);
     for(const args of [[376,0,3],[300,0,3],[376,310,3],[320,262,2],[376,186,1],[172,172,0],[148,148,0]]){
       assert.deepEqual((await check(...args)).counts,Array(4).fill('99+'));
     }
@@ -90,6 +127,7 @@ export async function checkCard({plugin,root,size,load,evaluate,click,settle,scr
   assert.equal(await evaluate('published.card.value'),'0 open');
   for (const lang of ['zh','en']) {
     await evaluate(`nt.context.language='${lang}';nt.context.theme.dark=${lang==='en'};fire('context')`);
+    for(const width of [280,332,340,360,460]) await checkDesktop(width);
     for (const [w,h] of [[320,0],[376,186],[172,172]]) assert.equal((await check(w,h,0)).empty,4);
   }
   await evaluate(`fixture.tasks.push({id:'done',title:'Completed',status:'done',done_at:Date.now(),folder_id:null});fire('task.completed')`);
