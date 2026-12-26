@@ -7,6 +7,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import assert from 'node:assert/strict';
 import { setTimeout as wait } from 'node:timers/promises';
 import { checkAppearance } from './appearance.mjs';
+import { checkPhoneGrid } from './phone-grid.mjs';
 import { checkAddLayout } from './add-layout.mjs';
 import { mockHostControls } from './native-controls.mjs';
 import { mockAssignment } from './assignment-host.mjs';
@@ -38,7 +39,10 @@ function mock() {
   let session = 0;
   const log = window.log = {reads:[], writes:[], ops:[], toast:[], choose:[], open:[], close:[], dialogs:[], swipes:[], menus:[], confirms:[]};
   window.fire = event => {
-    if (event === 'context') document.documentElement.toggleAttribute('data-host-dark',nt.context.theme.dark);
+    if (event === 'context') {
+      document.documentElement.toggleAttribute('data-host-dark',nt.context.theme.dark);
+      document.documentElement.dataset.ntScheme=nt.context.theme.dark?'dark':'light';
+    }
     return handlers[event]?.(nt.context);
   };
   window.nt = {
@@ -71,7 +75,7 @@ function mock() {
         if(id==='filters' && window.applyOptions){const apply=window.applyOptions;window.applyOptions=null;return apply(o.args)}
         const result=window.dialogResult??null;window.dialogResult=null;return result},pickDate:async()=>date(1),pickTime:async()=>'19:15',pickFolder:async()=>'f2'},
   };
-  if(location.pathname.endsWith('/filters.html')) nt.context.args={range:'all',folder:'',sort:'due',starOnly:false,done:false,compact:false,narrow:location.hash!=='#desktop',dialogId:'dialog-1'};
+  if(location.pathname.endsWith('/filters.html')) nt.context.args={range:'all',folder:'',sort:'due',starOnly:false,done:false,compact:false,grid:location.hash!=='#desktop',narrow:location.hash!=='#desktop',dialogId:'dialog-1'};
   if(location.pathname.endsWith('/assign.html')) nt.context.args={id:'t13'};
   document.addEventListener('DOMContentLoaded',()=>{
     const el=document.createElement('style');el.textContent=`
@@ -152,39 +156,42 @@ async function toggleOption(key){
   await evaluate(`window.applyOptions=o=>({...o,${key}:!o.${key}})`);await click('.tune');
 }
 async function checkFilters(){
-  await size(375,680);await load('index','.panel');await click('.tray-btn');await click('.tune');
-  assert.deepEqual(await evaluate('log.dialogs.at(-1)'),['filters',{title:'筛选和设置',args:{range:'all',folder:'',sort:'due',starOnly:false,done:false,compact:false,narrow:true,dialogId:'dialog-1'}}]);
-  assert.ok(await evaluate(`!document.querySelector('#filters') && !!document.querySelector('.tray')`));
+  await size(375,680);await load('index','.panel');await click('.tune');
+  assert.deepEqual(await evaluate('log.dialogs.at(-1)'),['filters',{title:'筛选和设置',args:{range:'all',folder:'',sort:'due',starOnly:false,done:false,compact:false,grid:true,narrow:true,dialogId:'dialog-1'}}]);
+  assert.ok(await evaluate(`!document.querySelector('#filters') && !!document.querySelector('#app.tiled')`));
   await load('filters','#filters nt-switch');
   assert.ok(await evaluate(`!document.querySelector('[data-option=close]') && document.querySelectorAll('#filters nt-button').length===1`));
   const links=`[...document.querySelectorAll('#filters nt-row[clickable][chevron]')].map(el=>el.dataset.option)`;
   const values=`[...document.querySelectorAll('#filters bdi')].map(el=>el.textContent)`;
   assert.deepEqual(await evaluate(links),['folder','sort']);
   assert.deepEqual(await evaluate(values),['全部文件夹','按截止时间']);
-  assert.ok(await evaluate(`document.querySelectorAll('#filters nt-switch').length===3 && !!document.querySelector('#filters [data-option=reset][disabled]')`));
+  assert.ok(await evaluate(`document.querySelectorAll('#filters nt-switch').length===4 && !!document.querySelector('#filters [data-option=reset][disabled]')`));
+  assert.ok(await evaluate(`document.querySelector('[data-option=grid] nt-switch[checked]').getAttribute('aria-label')==='展开四象限'`));
+  await screenshot('phone-grid-filters');
+  await clickNative(`${option('grid')} nt-switch`,'button');
   await evaluate(`log.choose.push('star')`);await keyboard(option('sort'),'Enter');
   assert.deepEqual(await evaluate('log.pick'),['sort','due']);
   await click(option('sort')); // cancel the second picker
   assert.deepEqual(await evaluate('log.pick'),['sort','star']);
   assert.deepEqual(await evaluate(values),['全部文件夹','标星优先']);
   await clickNative(`${option('done')} nt-switch`,'button');await click(option('compact'));
-  assert.deepEqual(await evaluate(`[...document.querySelectorAll('#filters nt-switch[checked]')].map(b=>b.parentElement.dataset.option)`),['done','compact']);
+  assert.deepEqual(await evaluate(`[...document.querySelectorAll('#filters nt-switch[checked]')].map(b=>b.parentElement.dataset.option)`),['compact','done']);
   const saved=await evaluate(`local.get('board-filters')`);
-  assert.ok(saved.done && saved.compact && saved.sort==='star' && saved.dialogId==='dialog-1');
+  assert.ok(saved.grid===false && saved.done && saved.compact && saved.sort==='star' && saved.dialogId==='dialog-1');
   await evaluate('window.closeFailures=1;window.back()');await settle();
   assert.ok(await evaluate(`!document.querySelector('#filters').inert && log.toast.length===1`));
   await evaluate('window.back()');await settle();
   const applied=await evaluate('log.close.at(-1)');
-  assert.deepEqual(applied,{range:'all',folder:'',sort:'star',starOnly:false,done:true,compact:true});
+  assert.deepEqual(applied,{range:'all',folder:'',sort:'star',starOnly:false,done:true,compact:true,grid:false});
   await load('index','.panel');await evaluate(`window.dialogResult=${JSON.stringify(applied)}`);await click('.tune');
   assert.deepEqual(await evaluate('log.dialogs.map(([id])=>id)'),['filters']);
-  assert.ok(await evaluate(`document.querySelector('#app').classList.contains('compact')`));
+  assert.ok(await evaluate(`!!document.querySelector('#app.compact .tiles')`));
   // A backdrop dismissal returns null. Only the matching dialog's edits apply.
   await load('index','.panel','?dismiss');
   await evaluate(`window.applyOptions=()=>{local.set('board-filters',${JSON.stringify(saved)});return null}`);
   await click('.tune');
   await click('.progress');
-  assert.ok(await evaluate(`!!document.querySelector('#app.compact') && log.dialogs.at(-1)[1].args.filter.done`));
+  assert.ok(await evaluate(`!!document.querySelector('#app.compact .tiles') && log.dialogs.at(-1)[1].args.filter.done`));
   await selectRange('today');await click('.tune');
   assert.equal(await evaluate(`document.querySelector('.ranges').getAttribute('value')`),'today');
   await load('filters',option('folder'));
@@ -203,10 +210,11 @@ async function checkFilters(){
   await evaluate('scrollTo(0,document.documentElement.scrollHeight)');await click(option('reset'));
   assert.ok(await evaluate(`!log.close.length && local.get('board-filters').folder===''`));
   await evaluate('window.back()');await settle();
-  assert.deepEqual(await evaluate('log.close.at(-1)'),{range:'all',folder:'',sort:'star',starOnly:false,done:false,compact:false});
+  assert.deepEqual(await evaluate('log.close.at(-1)'),{range:'all',folder:'',sort:'star',starOnly:false,done:false,compact:false,grid:true});
   await size(390,640);await load('index','.panel');await load('filters','#filters nt-switch','#desktop');
   assert.deepEqual(await evaluate(links),[]);
   assert.equal(await evaluate(`document.querySelectorAll('#filters nt-card').length`),1);
+  assert.equal(await evaluate(`document.querySelector('[data-option=grid]')`),null);
   await evaluate('window.noSpace=true');await click(option('starOnly'));
   assert.ok(await evaluate(`!document.querySelector('[data-option=starOnly] nt-switch[checked]') && !local.size && log.toast.length===1`));
   await evaluate(`window.noSpace=false;const write=nt.device.storage.set;
@@ -222,10 +230,13 @@ async function checkFilters(){
     await call('Page.removeScriptToEvaluateOnNewDocument',{identifier});
   };
   await reload({...stored,dialogId:'prior',folder:'f1',sort:'star',range:'today'});await click('.tune');
-  assert.deepEqual(await evaluate('log.dialogs.at(-1)[1].args'),{range:'all',folder:'',sort:'due',starOnly:true,done:true,compact:true,narrow:true,dialogId:'dialog-1'});
+  assert.deepEqual(await evaluate('log.dialogs.at(-1)[1].args'),{range:'all',folder:'',sort:'due',starOnly:true,done:true,compact:true,grid:false,narrow:true,dialogId:'dialog-1'});
   await click('.clear-star');await reload(await evaluate(`local.get('board-filters')`));
   await click('.progress');
-  assert.ok(await evaluate(`!document.querySelector('.clear-star') && !!document.querySelector('#app.compact') && log.dialogs.at(-1)[1].args.filter.done`));
+  assert.ok(await evaluate(`!document.querySelector('.clear-star') && !!document.querySelector('#app.compact .tiles') && log.dialogs.at(-1)[1].args.filter.done`));
+  const {grid,...previousVersion}=stored;
+  await reload(previousVersion);
+  assert.ok(await evaluate(`!!document.querySelector('#app.tiled.compact .clear-star')`));
 }
 async function checkTaskMenu(){
   await size(390,760);await load('index','.panel','?menus');
@@ -652,8 +663,12 @@ async function verify(){
     const file=path.join(profile,`add-host-${++hosts}.html`);writeFileSync(file,html);
     await call('Page.navigate',{url:pathToFileURL(file).href});
   };
+  await checkPhoneGrid({size,load,click,evaluate,settle,screenshot,toggleOption,selectRange});
+  if(process.env.NT_TEST_PHONE_GRID_ONLY==='1') { assert.deepEqual(errors,[]);return; }
   await checkFilters();
   await checkTaskMenu();
+  // Exercise the original single-list layout and desktop transitions with the switch off.
+  await call('Page.addScriptToEvaluateOnNewDocument',{source:`if(location.pathname.endsWith('/index.html')) local.set('board-filters',{range:'all',folder:'',sort:'due',starOnly:false,done:false,compact:false,grid:false})`});
   await checkAddLayout({addHtml:readFileSync(process.env.NT_TEST_ADD_SOURCE??path.join(root,'dist/plugin/add.html'),'utf8'),size,loadHost,evaluate,settle});
   await checkAppearance({size,load,click,evaluate,settle,screenshot});
   await size(1150,760,2);await load('index','.panel');
@@ -919,7 +934,7 @@ async function verify(){
   assert.deepEqual(errors,[]);
   console.log('PASS: built pages / mock host, quadrant picker, consecutive assignments, drag, undo, progress, repeat completion day, filters, permissions, 300 rows, empty, settings, add and partial failure');
 }
-const timeout=setTimeout(()=>{proc.kill();process.exit(2)},60000);
+const timeout=setTimeout(()=>{proc.kill();process.exit(2)},100000);
 try {await verify()} finally {
   clearTimeout(timeout);
   if(ws?.readyState===1){ws.send(JSON.stringify({id:++seq,method:'Browser.close'}));ws.close()}

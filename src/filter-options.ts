@@ -4,13 +4,14 @@ import { allFolders, rootName, sortNames, type Board, type View } from './view';
 type Filter = View['filter'];
 export const optionsKey = 'board-filters';
 
-export function readOptions(raw: unknown): (Filter & {compact:boolean}) | undefined {
+export function readOptions(raw: unknown): (Filter & Pick<View, 'compact' | 'grid'>) | undefined {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return;
-  const {range, folder, sort, starOnly, done, compact} = raw as Record<string, unknown>;
+  const {range, folder, sort, starOnly, done, compact, grid} = raw as Record<string, unknown>;
   if (range !== 'all' && range !== 'today' && range !== 'week' && range !== 'none') return;
   if (sort !== 'due' && sort !== 'new' && sort !== 'star') return;
   if (typeof folder !== 'string' || typeof starOnly !== 'boolean' || typeof done !== 'boolean' || typeof compact !== 'boolean') return;
-  return {range, folder, sort, starOnly, done, compact};
+  // Stored preferences from before the phone grid still carry three valid switches.
+  return {range, folder, sort, starOnly, done, compact, grid:grid !== false};
 }
 
 export async function chooseFolder(at: HTMLElement, filter: Filter, data: Board['data']) {

@@ -10,7 +10,7 @@ const args = nt.context.args;
 // A desktop dialog is also narrow. Show the extra rows only for a narrow board.
 const narrow = !!args && typeof args === 'object' && !Array.isArray(args) && args.narrow === true;
 const dialogId = args && typeof args === 'object' && !Array.isArray(args) && typeof args.dialogId === 'string' ? args.dialogId : '';
-const draft = readOptions(args) ?? {range:'all', folder:'', sort:'due', starOnly:false, done:false, compact:false};
+const draft = readOptions(args) ?? {range:'all', folder:'', sort:'due', starOnly:false, done:false, compact:false, grid:true};
 let saved = {...draft};
 let pending: Promise<void> | undefined;
 let folderLabel = '';
@@ -22,18 +22,23 @@ document.body.insertAdjacentHTML('afterbegin', symbols);
 const link = (key: string, symbol: string, label: string) => `<nt-row clickable chevron data-option="${key}">
   <span class="link-label">${icon(symbol)}${label}</span>
   <bdi slot="end"></bdi></nt-row>`;
-const toggle = (key: string, label: string) => `<nt-row data-option="${key}">${label}
+const toggle = (key: string, label: string, note = '') => `<nt-row data-option="${key}">${label}${note ? `<span slot="sub">${note}</span>` : ''}
   <nt-switch slot="end" aria-label="${label}"></nt-switch></nt-row>`;
 
 function draw() {
+  const compact = toggle('compact',tr('紧凑排列','Compact rows'));
   root.innerHTML = `${narrow ? `<nt-card>
+    ${toggle('grid',tr('展开四象限','Show all quadrants'),tr('在一屏内平铺四个象限，可分别滚动。','See all four lists at once. Scroll each separately.'))}
+    ${compact}
+  </nt-card>
+  <nt-card>
     ${link('folder','folder',tr('文件夹','Folder'))}
     ${link('sort','sort',tr('排序','Sort'))}
   </nt-card>` : ''}
   <nt-card>
     ${toggle('starOnly',tr('只看标星','Starred only'))}
     ${toggle('done',doneLabel())}
-    ${toggle('compact',tr('紧凑排列','Compact rows'))}
+    ${narrow ? '' : compact}
   </nt-card>
   <footer class="dialog-actions">
     <nt-button variant="text" data-option="reset">${resetLabel()}</nt-button>
@@ -45,7 +50,7 @@ function draw() {
 // Start immediately and coalesce changes while a device write is in progress.
 async function save() {
   try {
-    while (draft.starOnly !== saved.starOnly || draft.done !== saved.done || draft.compact !== saved.compact ||
+    while (draft.grid !== saved.grid || draft.starOnly !== saved.starOnly || draft.done !== saved.done || draft.compact !== saved.compact ||
            draft.folder !== saved.folder || draft.sort !== saved.sort || draft.range !== saved.range) {
       const next = {...draft};
       await nt.device.storage.set(optionsKey, {...next, dialogId});
@@ -87,8 +92,8 @@ function update() {
     folder.title = folder.textContent = draft.folder ? folderLabel || '…' : allFolders();
     root.querySelector('[data-option=sort] bdi')!.textContent = sortNames()[draft.sort];
   }
-  for (const key of ['starOnly','done','compact'] as const) {
-    root.querySelector(`[data-option=${key}] nt-switch`)!.toggleAttribute('checked', draft[key]);
+  for (const key of ['grid','starOnly','done','compact'] as const) {
+    root.querySelector(`[data-option=${key}] nt-switch`)?.toggleAttribute('checked', draft[key]);
   }
   root.querySelector('[data-option=reset]')!.toggleAttribute('disabled', !hasFilters(draft));
 }
@@ -114,7 +119,7 @@ async function activate(e: Event) {
   const row = e.target.closest<HTMLElement>('[data-option]');
   if (!row || row.hasAttribute('disabled')) return;
   const key = row.dataset.option;
-  if (key === 'done' || key === 'compact' || key === 'starOnly') {
+  if (key === 'grid' || key === 'done' || key === 'compact' || key === 'starOnly') {
     draft[key] = e.type === 'change' ? e.target.hasAttribute('checked') : !draft[key];
     changed();
     return;

@@ -3,8 +3,9 @@ import { localize, navigateChoices, problem, quadrantNames, tr } from './shared'
 import { keyFor, markDone, paths, readBoard, setPin } from './store';
 import { chooseFolder, chooseSort, optionsKey, readOptions } from './filter-options';
 import { openFinished } from './finished';
-import { addLabel, clearDueCache, filtersLabel, paint, type Board, type View } from './view';
+import { addLabel, clearDueCache, filtersLabel, paint, phoneGrid, type Board, type View } from './view';
 import './page.css';
+import './phone-grid.css';
 
 const root = document.querySelector<HTMLElement>('#app')!;
 const feedback = document.querySelector<HTMLElement>('#feedback')!;
@@ -12,13 +13,14 @@ const media = matchMedia('(max-width: 760px)');
 const isNarrow = () => media.matches || nt.context.layout === 'narrow';
 const view: View = {
   filter: { range: 'all', folder: '', sort: 'due', starOnly: false, done: false },
-  active: 0, focus: null, inbox: false, compact: false, narrow: isNarrow(), limit: 1, inboxExpanded: false,
+  active: 0, focus: null, inbox: false, compact: false, grid: true, narrow: isNarrow(), limit: 1, inboxExpanded: false,
 };
 let board: Board | undefined;
 let loading: Promise<void> | undefined;
 let dirty = false, busy = false;
 let dragging: string | undefined;
 let back: (() => void) | undefined;
+let inboxBack: (() => void) | undefined;
 type Reveal = { id: string };
 let undo: (() => Promise<Reveal | void>) | undefined;
 let messageTimer: number;
@@ -32,6 +34,7 @@ const initialOptions = nt.device.storage.get(optionsKey).then(raw => {
   view.filter.starOnly = options.starOnly;
   view.filter.done = options.done;
   view.compact = options.compact;
+  view.grid = options.grid;
 }, error => nt.ui.toast(problem(error)));
 
 // Renders replace the board. Keep the same control focused, never the next task's checkbox.
@@ -65,13 +68,58 @@ function shrinkTiles() {
   if (stuck && !tiles.classList.contains('stuck') && document.documentElement.scrollHeight - innerHeight - scrollY < 52) return;
   tiles.classList.toggle('stuck', stuck);
 }
+
+// Fit complete rows to the actual space below the host controls and filter chips.
+// The four equal cells share one measurement; list content never sets their height.
+function fitRows() {
+  const stack = root.querySelector<HTMLElement>('.board .stack');
+  if (!stack || !root.classList.contains('tiled') || !stack.clientHeight) return;
+  const scale = Math.max(1, parseFloat(getComputedStyle(root).fontSize) / 16);
+  const min = (view.compact ? 42 : 46) * scale;
+  const ideal = (view.compact ? 44 : 53) * scale;
+  const h = stack.getBoundingClientRect().height;
+  const n = Math.max(1, Math.min(Math.floor(h / min), Math.round(h / ideal)));
+  root.style.setProperty('--grid-row', `${Math.max(min, Math.floor(h / n * 4) / 4)}px`);
+}
+const gridSize = new ResizeObserver(fitRows);
+const positions = new Map<string, number>();
+let lastFilter = '';
+function phoneLists() {
+  return root.querySelectorAll<HTMLElement>('.stack');
+}
+function listKey(list: HTMLElement) {
+  const q = list.closest<HTMLElement>('[data-q]')!.dataset.q;
+  return list.closest('.single') ? `single-${q}` : `grid-${q}`;
+}
+
 function draw() {
   if (!board || dragging) return;
   const target = focusTarget();
+  const grid = phoneGrid(view);
+  const filter = JSON.stringify(view.filter);
+  if (!grid || filter !== lastFilter) positions.clear();
+  else if (root.classList.contains('phone-grid')) {
+    for (const list of phoneLists()) positions.set(listKey(list), list.scrollTop);
+  }
+  lastFilter = filter;
+  gridSize.disconnect();
   localize();
   if (!view.narrow) view.limit = desktopLimit();
   paint(root, board, view);
-  if (view.narrow) shrinkTiles();
+  if (grid) {
+    if (view.focus === null) {
+      fitRows();
+      gridSize.observe(root.querySelector('.board .stack')!);
+    }
+    for (const list of phoneLists()) list.scrollTop = positions.get(listKey(list)) ?? 0;
+  } else if (view.narrow) shrinkTiles();
+  if (grid && view.inbox) {
+    inboxBack ??= nt.ui.onBack(() => { inboxBack = undefined; view.inbox = false; draw(); }, {title:quadrantNames()[4]});
+    const next = target && root.querySelector<HTMLElement>(target);
+    (next && next.closest('.tray') ? next : root.querySelector<HTMLElement>('.tray [data-act=inbox]'))?.focus({preventScroll:true});
+    return;
+  }
+  if (inboxBack) { inboxBack(); inboxBack = undefined; }
   if (target) {
     const next = root.querySelector<HTMLElement>(target) ?? root.querySelector<HTMLElement>('.tile[aria-pressed=true]');
     next?.focus({ preventScroll:true });
@@ -217,7 +265,7 @@ function revealItem(id: string): boolean {
   if (index < 0) return false;
   reveal(found.q);
   const selection = view.narrow ? view.active : view.focus;
-  if (selection !== found.q && index >= collapsedLimit(found.q, view.limit)) {
+  if (!phoneGrid(view) && selection !== found.q && index >= collapsedLimit(found.q, view.limit)) {
     if (found.q === 4) view.inboxExpanded = true;
     else zoom(found.q);
   }
@@ -226,8 +274,9 @@ function revealItem(id: string): boolean {
   if (row) {
     row.classList.add('targeted');
     const rect = row.getBoundingClientRect();
-    const top = row.closest('.board') ? root.querySelector('.tiles,.single header')?.getBoundingClientRect().bottom ?? 0 : 0;
-    if (rect.top < top || rect.bottom > innerHeight - 80) {
+    const pane = phoneGrid(view) ? row.closest('.stack')?.getBoundingClientRect() : undefined;
+    const top = pane?.top ?? (row.closest('.board') ? root.querySelector('.tiles,.single header')?.getBoundingClientRect().bottom ?? 0 : 0);
+    if (rect.top < top || rect.bottom > (pane?.bottom ?? innerHeight - 80)) {
       row.scrollIntoView({block:'center',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth'});
     }
     window.setTimeout(() => row.isConnected && row.classList.remove('targeted'), 1400);
@@ -392,7 +441,7 @@ async function add(q: Q) {
 
 async function clearStar() {
   if (!view.filter.starOnly) return;
-  await nt.device.storage.set(optionsKey, {...view.filter, compact:view.compact, starOnly:false});
+  await nt.device.storage.set(optionsKey, {...view.filter, compact:view.compact, grid:view.grid, starOnly:false});
   view.filter.starOnly = false;
 }
 
@@ -400,7 +449,7 @@ async function menu(at: HTMLElement, which: string) {
   if (!board) return;
   if (which === 'options') {
     const dialogId = nt.id();
-    let result = await nt.ui.dialog('filters', {title:filtersLabel(), args:{...view.filter, compact:view.compact, narrow:view.narrow, dialogId}});
+    let result = await nt.ui.dialog('filters', {title:filtersLabel(), args:{...view.filter, compact:view.compact, grid:view.grid, narrow:view.narrow, dialogId}});
     if (result === null) {
       // Outside tap / system close: ignore earlier dialogs if nothing changed this time.
       const saved = await nt.device.storage.get(optionsKey);
@@ -410,10 +459,12 @@ async function menu(at: HTMLElement, which: string) {
     if (!board) return;
     const options = readOptions(result);
     if (!options) return;
-    const {compact, ...filter} = options;
+    const {compact, grid, ...filter} = options;
     if (filter.folder && filter.folder !== 'root' && !paths(board.data).has(filter.folder)) filter.folder = '';
     view.filter = filter;
     view.compact = compact;
+    if (view.narrow && grid !== view.grid && view.focus !== null) zoom(null);
+    view.grid = grid;
   } else if (which === 'folder') await chooseFolder(at, view.filter, board.data);
   else if (which === 'sort') await chooseSort(at, view.filter);
   draw();
@@ -433,6 +484,7 @@ async function click(b: HTMLElement) {
     if (act === 'move') return choosePlacement(t.id, q === 4);
   }
   switch (act) {
+    case 'clear-filters': await clearStar(); Object.assign(view.filter, {range:'all', folder:''}); break;
     case 'clear-star': await clearStar(); break;
     case 'clear-folder': view.filter.folder = ''; break;
     case 'finished': return openFinished(view);
@@ -506,7 +558,7 @@ root.addEventListener('pointermove', e => {
 window.addEventListener('pointerup', clearLongPress);
 window.addEventListener('pointercancel', clearLongPress);
 window.addEventListener('blur', clearLongPress);
-window.addEventListener('scroll', clearLongPress, {passive:true});
+window.addEventListener('scroll', clearLongPress, {passive:true, capture:true});
 root.addEventListener('change', e => {
   if (!(e.target instanceof HTMLElement) || !e.target.matches('.ranges')) return;
   const range = e.target.getAttribute('value');
@@ -563,8 +615,9 @@ root.addEventListener('drop', e => {
 });
 root.addEventListener('dragend', () => { endDrag(); draw(); });
 function resize() {
-  view.narrow = isNarrow();
-  if (view.narrow && view.focus !== null) zoom(null);
+  const narrow = isNarrow();
+  if (narrow !== view.narrow && view.focus !== null) zoom(null);
+  view.narrow = narrow;
   draw();
 }
 let midnightTimer: number | undefined;

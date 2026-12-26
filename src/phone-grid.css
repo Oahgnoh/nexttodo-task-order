@@ -1,0 +1,91 @@
+/* The host owns the canvas and controls. Only the four task lists scroll. */
+#app.phone-grid {
+  --gutter:clamp(7px,calc(4vw - 6px),12px); --cell-gap:clamp(7px,2.3vw,10px);
+  --hit:clamp(30px,8.7vw,36px); --cell-title:clamp(.82em,3.75vw,.95em);
+  display:flex; flex-direction:column; gap:var(--cell-gap); height:100vh; height:100dvh;
+  padding:3px var(--gutter) max(10px,env(safe-area-inset-bottom));
+}
+#app.phone-grid:has(+ #feedback:not([hidden])) {padding-bottom:max(10px,env(safe-area-inset-bottom))}
+#app.phone-grid .controls {padding:0; flex:none; margin:0; gap:3px}
+#app.phone-grid .top {margin:0; padding-left:4px; gap:4px}
+#app.phone-grid .tray-btn {padding-inline:4px}
+#app.phone-grid .tools {position:relative; padding-left:5px}
+.phone-grid .tools:before {content:''; width:1px; height:17px; background:var(--nt-outline-variant); position:absolute; left:0}
+#app.phone-grid .tools .tune {color:var(--ink); position:relative; width:40px}
+#app.phone-grid .tools .tune[aria-pressed=true] {background:none}
+.phone-grid .tune[aria-pressed=true]:after {content:''; position:absolute; top:6px; right:4px; height:6px; width:6px; border-radius:50%; border:2px solid var(--nt-surface); background:var(--nt-primary)}
+.phone-grid .tune .io {width:21px; height:21px}
+.phone-grid .chips {flex:none; flex-wrap:nowrap; margin:0}
+#app.phone-grid .chip {min-width:0; min-height:34px; padding-inline:9px}
+#app.phone-grid .chip.clear-star {flex:none}
+#app.phone-grid .board {flex:1; min-height:0; grid-template-rows:repeat(2,minmax(0,1fr)); gap:var(--cell-gap)}
+#app.phone-grid .board.single {grid-template-rows:minmax(0,1fr); width:100%; margin:0}
+#app.phone-grid .panel {padding:0; min-height:0}
+#app.phone-grid .panel header {height:44px; min-height:0; padding:0 2px 0 0; flex:none; box-shadow:inset 0 -1px var(--rule)}
+#app.phone-grid .panel-title {flex:1; width:auto; justify-content:flex-start; gap:6px; padding-left:var(--gutter); text-align:left; font-size:var(--cell-title); line-height:1.3}
+.panel-title .title {font-weight:650}
+.panel-title .glyph {width:23px; height:23px; border-radius:7px}
+.panel-title .glyph .io {width:17px; height:17px}
+.panel-title .badge {font-size:.82em; font-weight:600}
+#app.phone-grid .panel header [data-act=add] {width:36px}
+#app.phone-grid .panel header [data-act=add] .io {width:18px; height:18px}
+#app.phone-grid .single .panel-title {font-size:1em}
+.all-quadrants {display:flex; align-items:center; margin-left:auto; gap:4px; color:var(--nt-primary); font-size:.84em; flex:none}
+.all-quadrants .io {width:16px; height:16px}
+.phone-grid .stack {min-height:0; overflow:auto; overscroll-behavior:contain; padding-inline:3px; scrollbar-width:thin; scrollbar-color:color-mix(in srgb,var(--nt-outline) 45%,transparent) transparent}
+.phone-grid .stack::-webkit-scrollbar {width:3px}
+.phone-grid .stack::-webkit-scrollbar-thumb {background:var(--nt-outline-variant); border-radius:4px}
+.phone-grid .stack:focus-visible {outline:2px solid var(--nt-primary); outline-offset:-2px}
+#app.phone-grid .board :is(button,.row),#app.phone-grid .tray :is(button,.row) {scroll-margin-block:0}
+#app.phone-grid .stack .empty {flex-direction:column; min-height:44px; font-size:.83em; gap:5px}
+#app.phone-grid .empty .empty-icon {height:21px; width:21px}
+.phone-grid .no-match span:first-of-type {color:var(--muted)}
+
+/* The full-width view retains the regular task row and its assignment control. */
+.tiled .board .stack {scroll-snap-type:y proximity}
+#app.tiled .board .row {flex:none; min-height:var(--grid-row,53px); padding:0; scroll-snap-align:start}
+.tiled .board .row+.row:before {left:var(--hit); right:7px}
+#app.tiled .board .complete {width:var(--hit); align-self:stretch; align-items:flex-start; padding-top:calc((var(--grid-row,53px) - 2.18em)/2 + 2px); min-height:0}
+.tiled .board .circle {height:1em; width:1em; border-width:1.7px}
+#app.tiled .board .row-main {display:flex; flex-direction:column; align-items:stretch; justify-content:center; gap:3px; font-size:clamp(.82em,3.6vw,.95em); padding:0 7px 0 0; min-height:var(--grid-row,53px); flex-wrap:nowrap}
+#app.tiled .board .task-title {flex:none; gap:4px; align-items:center; line-height:1.35}
+#app.tiled .board .task-title .text {display:block; white-space:nowrap}
+#app.tiled .board .task-title .star {margin:0; width:12px; height:12px}
+.mini-meta,.mini-meta .date,.mini-folder {display:flex; align-items:center; gap:4px; min-width:0; white-space:nowrap}
+.mini-meta {font-size:max(11px,.82em); min-height:15px; line-height:1.25; color:var(--muted)}
+.mini-meta .io {width:12px; height:12px}
+.mini-pin {margin-left:auto; color:var(--accent)}
+.mini-meta :is([data-date],bdi,.waiting-label) {min-width:0; overflow:hidden; text-overflow:ellipsis; flex-shrink:1}
+.mini-meta .waiting-label {flex-shrink:0}
+.mini-meta .date:has(+ .waiting-label) .io {display:none}
+#app.tiled.compact .board .row-main {font-size:.84em; gap:1px}
+.tiled.compact .mini-meta {font-size:max(11px,.79em)}
+
+/* The inbox stays out of the grid's sizing and can be dismissed without losing position. */
+.phone-grid .tray-scrim {position:fixed; inset:0; z-index:3; background:color-mix(in srgb,var(--nt-text) 35%,transparent); backdrop-filter:blur(2px)}
+:root[data-nt-scheme=dark] .phone-grid .tray-scrim {background:color-mix(in srgb,var(--nt-surface) 65%,transparent)}
+#app.phone-grid .tray {position:fixed; z-index:4; inset:auto 0 0; width:100%; max-width:610px; margin:auto; max-height:78vh; max-height:78dvh; padding:0 10px max(14px,env(safe-area-inset-bottom)); border-radius:var(--radius) var(--radius) 0 0; background:linear-gradient(var(--paper),var(--paper)) var(--backing)}
+#app.phone-grid .tray header {flex:none; padding-inline:6px 0; gap:7px}
+.phone-grid .tray header strong {color:var(--ink)}
+.phone-grid .tray header .badge {margin-right:auto}
+.phone-grid .tray .stack {flex:0 1 auto}
+#app.phone-grid:has(+ #feedback:not([hidden])) .tray {padding-bottom:calc(76px + env(safe-area-inset-bottom))}
+
+@media(max-width:370px){
+  #app.phone-grid .top {gap:2px; font-size:min(1em,4.1vw)}
+  #app.phone-grid .panel-title {gap:4px; padding-left:7px}
+  .panel-title .glyph {width:20px; height:20px}
+  .panel-title .glyph .io {width:15px; height:15px}
+  #app.phone-grid .panel header [data-act=add] {width:32px}
+  #app.tiled .board .row-main {padding-right:4px}
+  .mini-meta,.mini-meta .date,.mini-folder {gap:3px}
+}
+@media(max-width:340px){
+  .panel-title .glyph {width:16px; background:none}
+  #app.tiled:lang(en) .panel-title {font-size:.72em}
+}
+@media(max-height:440px){
+  #app.phone-grid .board {min-height:236px}
+  #app.phone-grid .board.single {min-height:130px}
+  .phone-grid .panel .stack {overscroll-behavior:auto}
+}
