@@ -80,7 +80,12 @@ export async function checkAppearance({size,load,click,evaluate,settle,screensho
       return Math.abs(b.x+b.width/2-i.x-i.width/2)<1 && Math.abs(b.y+b.height/2-i.y-i.height/2)<1;
     })()`));
   }
-  assert.equal((await surface('.tile:first-child')).radius,19);
+  const switcher=await evaluate(`(() => {
+    const s=getComputedStyle(document.querySelector('.tiles'));
+    return {radius:parseFloat(s.borderTopLeftRadius),pad:parseFloat(s.paddingTop),gap:parseFloat(s.rowGap),bottom:parseFloat(s.marginBottom)};
+  })()`);
+  assert.deepEqual({pad:switcher.pad,gap:switcher.gap,bottom:switcher.bottom},{pad:3,gap:3,bottom:6});
+  assert.equal((await surface('.tile:first-child')).radius,switcher.radius-switcher.pad);
   await click('#assign .close');
   await size(320,290);await click('.panel .move');await settle();
   assert.equal(await evaluate('document.querySelector("#assign section").scrollTop'),0);
@@ -90,6 +95,8 @@ export async function checkAppearance({size,load,click,evaluate,settle,screensho
   const clipped=await evaluate(`[...document.querySelectorAll('.top,.controls button,.ranges,.tile,.tile .title')]
     .filter(el=>el.clientWidth+1<el.scrollWidth).map(el=>el.className+': '+el.textContent.trim())`);
   assert.deepEqual(clipped,[]);
+  assert.ok(await evaluate(`[...document.querySelectorAll('.controls button,.tile')]
+    .every(b=>b.getBoundingClientRect().height>=44)`));
   await evaluate(`document.body.style.fontSize='';nt.context.language='zh';fire('context')`);await size(390,740);
   await click('.progress');
   await evaluate(`fixture.tasks[11].title='很长的完成记录'.repeat(25);fire('data')`);await settle();

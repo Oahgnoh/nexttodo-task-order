@@ -195,7 +195,7 @@ html:has(dialog[open]) {overflow:hidden}
 .finished-list p {margin:36px 0; text-align:center; color:var(--muted)}
 
 /* Phone: keep the four switches visible, with one list below the selection. */
-.narrow .controls {display:grid; grid-template-columns:minmax(0,1fr); gap:6px; padding:4px 0 8px; container:actions / inline-size}
+.narrow .controls {display:grid; grid-template-columns:minmax(0,1fr); gap:4px; padding:2px 0 4px; container:actions / inline-size}
 .narrow .top {gap:6px}
 #app.narrow .progress {padding:0; margin-right:auto; gap:6px}
 #app.narrow .tray-btn {padding:0 10px; gap:6px}
@@ -206,6 +206,7 @@ html:has(dialog[open]) {overflow:hidden}
 #app.narrow .ranges button {flex:1 0 auto}
 #app.narrow .ranges button span {padding-inline:5px}
 .tiles {--pad:5px; --inner:max(0px,calc(var(--radius) - var(--pad))); display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:4px; margin-bottom:12px; padding:var(--pad); container:switches / inline-size}
+#app.narrow .tiles:not(.stuck) {--pad:3px; row-gap:3px; margin-bottom:6px}
 #app .tile {min-height:44px; justify-content:flex-start; gap:7px; padding:4px 9px; border-radius:var(--nt-radius-small,10px); white-space:nowrap}
 .tile .glyph {width:20px; height:20px; border:0; background:transparent}
 .tile .glyph .io {width:18px; height:18px}
