@@ -1,80 +1,75 @@
 import { placementGrid } from './choices';
-import { icon } from './icons';
-import { assign, isDone, localDay, type Q } from './model';
-import { escape as esc, navigateChoices, quadrantNames, tr } from './shared';
-import type { Board } from './view';
+import { symbols } from './icons';
+import { group, localDay, type Q } from './model';
+import { escape as esc, localize, navigateChoices, problem, tr } from './shared';
+import { keyFor, readRules, ruleKey } from './store';
+import './picker.css';
 
-export function createPicker(onPick: (id: string, q: Q | undefined) => void) {
-  const dialog = document.querySelector<HTMLDialogElement>('#assign')!;
-  let current: { id: string; html: string; back: () => void } | undefined;
-  const trigger = (id: string) => document.querySelector<HTMLButtonElement>(`.row[data-id="${CSS.escape(id)}"] .move`);
+const root = document.querySelector<HTMLElement>('#assign')!;
+const args = nt.context.args;
+const id = args && typeof args === 'object' && !Array.isArray(args) && typeof args.id === 'string' ? args.id : '';
+let revision = 0;
+let closing = false;
+let selected = -1;
+document.body.insertAdjacentHTML('afterbegin', symbols);
 
-  function close(fromHost = false) {
-    if (!current) return;
-    const { id, back } = current;
-    current = undefined;
-    if (!fromHost) back();
-    dialog.close();
-    dialog.replaceChildren();
-    trigger(id)?.focus({preventScroll:true});
+// The board owns writes and undo. Closing without a choice must never clear a pin.
+async function close(q?: number) {
+  if (closing) return;
+  closing = true;
+  try {
+    await nt.ui.close(q === undefined || q === selected ? null : {id, q, from:selected});
+  } catch (error) {
+    closing = false;
+    if (!root.querySelector('.quadrant-card')) failure(error);
+    else await nt.ui.toast(problem(error));
   }
-
-  // A refresh replaces the board, not the open sheet. Drop hidden or completed tasks.
-  function sync(board?: Board, id = current?.id) {
-    if (!id) return;
-    const task = board?.data.tasks.find(t => t.id === id);
-    if (!board || !task || isDone(task) || !trigger(id)) return close();
-    const { days, undatedInbox } = board.rules;
-    const auto = assign(task, localDay(), days, undatedInbox);
-    const pinned = board.pinned.get(id);
-    const position = pinned ?? auto;
-    const label = position === 4 ? tr('分配象限', 'Assign quadrant') : tr('调整象限', 'Change quadrant');
-    const mode = pinned === undefined ? tr('当前：自动分类', 'Current: Automatic') : tr('当前：已固定', 'Current: Pinned');
-    const html = `<section>
-      <header><div><span id="assign-label">${label}</span><strong id="assign-task" dir="auto">${esc(task.title)}</strong>
-        <span id="assign-current" hidden>${mode} · ${quadrantNames()[position]}</span></div>
-         <button class="close" aria-label="${tr('取消', 'Cancel')}">${icon('close')}</button></header>
-       ${placementGrid(pinned ?? -1, auto)}
-     </section>`;
-    if (current?.html === html) return;
-    const previousSection = dialog.querySelector<HTMLElement>('section');
-    const scroll = previousSection?.scrollTop ?? 0;
-    const focus = dialog.querySelector<HTMLButtonElement>('button:focus')?.dataset.q;
-    dialog.innerHTML = html;
-    const section = dialog.querySelector<HTMLElement>('section')!;
-    if (!current) {
-      current = { id, html, back: nt.ui.onBack(() => close(true)) };
-      dialog.showModal();
-      // Autofocus on the selected destination is useful on a normal sheet, but on a
-      // very short viewport it would scroll the heading and close button away.
-      const selected = dialog.querySelector<HTMLButtonElement>('.quadrant-card[aria-current="true"]');
-      const short = section.scrollHeight > section.clientHeight && innerHeight < 520;
-      const first = short ? dialog.querySelector<HTMLButtonElement>('.close') : selected;
-      section.scrollTop = short ? 0 : Math.min(scroll, Math.max(0, section.scrollHeight - section.clientHeight));
-      first?.focus({preventScroll:true});
-    } else {
-      current.html = html;
-      section.scrollTop = Math.min(scroll, Math.max(0, section.scrollHeight - section.clientHeight));
-      const next = dialog.querySelector<HTMLButtonElement>(focus ? `button[data-q="${focus}"]` : '.close');
-      next?.focus({preventScroll:true});
-      next?.scrollIntoView({block:'nearest'});
-    }
-  }
-
-  dialog.addEventListener('click', e => {
-    if (!current || !(e.target instanceof Element)) return;
-    if (e.target === dialog || e.target.closest('.close')) return close();
-    const card = e.target.closest<HTMLButtonElement>('.quadrant-card');
-    if (!card) return;
-    const { id } = current;
-    const q = Number(card.dataset.q);
-    close();
-    if (card.getAttribute('aria-current') !== 'true') onPick(id, q === -1 ? undefined : q as Q);
-  });
-  dialog.addEventListener('cancel', e => { e.preventDefault(); close(); });
-  dialog.addEventListener('keydown', e => {
-    if (e.key === 'Escape') { e.preventDefault(); close(); }
-    else if (e.target instanceof HTMLButtonElement && e.target.matches('.quadrant-card')) navigateChoices(e,e.target,2,false);
-  });
-  return { sync, close };
 }
+
+function failure(error: unknown) {
+  root.innerHTML = `<p role="alert">${problem(error)}</p><nt-button data-retry variant="tonal">${tr('重新加载','Retry')}</nt-button>`;
+}
+
+async function refresh() {
+  if (closing) return;
+  if (!id) return close();
+  const request = ++revision;
+  root.setAttribute('aria-busy', 'true');
+  try {
+    const [data, pin, rules] = await Promise.all([nt.data(), nt.storage.get(keyFor(id)), nt.storage.get(ruleKey)]);
+    if (request !== revision || closing) return;
+    // Reuse the board's visibility and automatic placement rules, without reading any other pins.
+    const {groups} = group({...data, tasks:data.tasks.filter(t => t.id === id)}, new Map(), {
+      ...readRules(rules), range:'all', folder:'', sort:'due', starOnly:false, done:false,
+    }, localDay());
+    const automatic = groups.findIndex(items => items.length > 0);
+    if (automatic < 0) {
+      root.replaceChildren();
+      return close();
+    }
+    selected = typeof pin === 'number' && Number.isInteger(pin) && pin >= 0 && pin <= 4 ? pin : -1;
+    const task = groups[automatic][0];
+    const focused = root.querySelector<HTMLButtonElement>('button:focus')?.dataset.q;
+    root.innerHTML = `<h2 id="assign-task" dir="auto" title="${esc(task.title)}">${esc(task.title)}</h2>${placementGrid(selected, automatic as Q)}`;
+    const target = root.querySelector<HTMLButtonElement>(`button[data-q="${focused ?? selected}"]`);
+    target?.focus({preventScroll:true});
+  } catch (error) {
+    if (request === revision) failure(error);
+  } finally {
+    if (request === revision) root.removeAttribute('aria-busy');
+  }
+}
+
+root.addEventListener('click', e => {
+  if (!(e.target instanceof Element) || closing) return;
+  if (e.target.closest('[data-retry]')) return void refresh();
+  const card = e.target.closest<HTMLButtonElement>('.quadrant-card');
+  if (card && !root.hasAttribute('aria-busy')) void close(Number(card.dataset.q));
+});
+root.addEventListener('keydown', e => {
+  if (e.target instanceof HTMLButtonElement) navigateChoices(e,e.target,2,false);
+});
+nt.on('data', () => void refresh());
+nt.on('context', () => { localize(); void refresh(); });
+localize();
+void refresh();

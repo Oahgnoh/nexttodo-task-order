@@ -59,7 +59,7 @@ export function paint(root: HTMLElement, board: Board, view: View) {
   const progress = `<button class="progress" data-act="finished" aria-haspopup="dialog" aria-controls="finished" ${label(progressLabel)}>
     <svg viewBox="0 0 20 20" aria-hidden="true"><g fill="none" stroke-width="2.5"><circle cx="10" cy="10" r="8" stroke="var(--nt-rail)"/>${ratio ? `<circle cx="10" cy="10" r="8" pathLength="100" stroke="var(--nt-primary)" stroke-linecap="round" stroke-dasharray="${ratio} 100"/>` : ''}</g></svg>
     <span class="progress-label">${tr('今日完成', 'Done today')}</span><strong>${todayCount}</strong></button>`;
-  const inboxButton = `<nt-button variant="tonal" class="tray-btn" data-act="inbox" aria-expanded="${view.inbox}"><span class="tray-name">${names[4]}</span>${badge(4)}${icon('down','tray-arrow')}</nt-button>`;
+  const inboxButton = `<button class="tray-btn" data-act="inbox" aria-expanded="${view.inbox}">${icon('inbox','tray-icon')}<span class="tray-name">${names[4]}</span>${badge(4)}${icon('down','tray-arrow')}</button>`;
   const rangeLabel = tr('截止日期', 'Due date');
   const rangeOptions = Object.entries(ranges).map(([key, text]) => `<option value="${key}">${text}</option>`).join('');
   const clearLabel = (text: string) => label(tr(`取消筛选：${text}`,`Remove filter: ${text}`));
@@ -101,7 +101,7 @@ export function paint(root: HTMLElement, board: Board, view: View) {
         <span class="task-title"><span class="text">${esc(t.title)}</span>${t.starred ? icon('star','star') : ''}</span>
         ${details}
       </button>
-      ${done ? '' : `<button class="move${fixed ? ' pinned' : ''}" data-act="move" aria-haspopup="dialog" aria-controls="assign" ${label(moveLabel)}>${moveContent}</button>`}
+      ${done ? '' : `<button class="move${fixed ? ' pinned' : ''}" data-act="move" aria-haspopup="dialog" ${label(moveLabel)}>${moveContent}</button>`}
     </article>`;
   }
   function stack(i: number) {

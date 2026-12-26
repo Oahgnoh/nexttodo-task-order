@@ -23,8 +23,6 @@
 .controls {flex-wrap:wrap; justify-content:space-between; gap:12px; padding:12px 0 14px; font-size:.9em}
 .wide .top {margin-left:auto}
 .top {flex:none; gap:8px}
-/* Preserve the button fills during a tap, including the native inbox button. */
-.top > * {touch-action:manipulation; -webkit-tap-highlight-color:transparent}
 .top > :active {opacity:.84}
 .toolbar {gap:clamp(10px,1.4vw,22px)}
 .controls button {white-space:nowrap}
@@ -40,11 +38,17 @@
 #app .progress {color:var(--muted); padding:0 7px; gap:7px}
 .progress svg {width:21px; height:21px; transform:rotate(-90deg)}
 .progress strong {color:var(--ink); font-weight:600; letter-spacing:.01em}
-.tray-btn {min-block-size:44px; flex:none; border-radius:var(--small)}
-.tray-btn .tray-arrow {width:14px; height:14px}
+#app .tray-btn {flex:none; padding:0 8px; gap:6px; color:var(--muted)}
+.tray-btn .tray-icon {width:20px; height:20px}
+.tray-btn .tray-arrow {width:14px; height:14px; stroke-width:2}
 .tray-btn[aria-expanded=true] .tray-arrow {transform:rotate(180deg)}
 .badge {flex:none; font-size:.85em; font-weight:500; color:var(--muted); line-height:1.4}
-.tray-btn .badge {color:inherit}
+.tray-btn .badge {
+  min-width:1.65em; padding:.1em .45em; border-radius:var(--nt-radius-small,9px);
+  background:var(--selected); color:var(--on-selected); font-weight:650; text-align:center;
+}
+#app .tray-btn[aria-expanded=true] {color:var(--on-selected); background:var(--selected)}
+.tray-btn[aria-expanded=true] .badge {background:color-mix(in srgb,currentColor 10%,transparent)}
 #app .tools > :is([aria-pressed=true],.selected),#app .chip {
   color:var(--on-selected); background:var(--selected);
 }
@@ -153,30 +157,6 @@
 .failure {padding:25px 0; text-align:center}
 #app .failure button {color:var(--nt-primary)}
 
-/* The same chooser sits within thumb reach on phones and in the center on wide screens. */
-html:has(dialog[open]) {overflow:hidden}
-#assign,#assign * {box-sizing:border-box}
-#assign {
-  position:fixed; inset:0; margin:auto; padding:0; width:min(430px,100%); max-width:100%; max-height:95%;
-  border:0; border-radius:var(--sheet-radius); background:var(--raised); overflow:hidden;
-  font:inherit; overscroll-behavior:contain; box-shadow:var(--nt-card-edge);
-}
-#assign::backdrop {background:color-mix(in srgb,var(--nt-outline) 22%,transparent); -webkit-backdrop-filter:brightness(.72); backdrop-filter:brightness(.72)}
-@media not (prefers-reduced-transparency:reduce) {
-  #assign::backdrop {-webkit-backdrop-filter:brightness(.72) blur(4px); backdrop-filter:brightness(.72) blur(4px)}
-}
-.narrow ~ #assign {margin:auto auto 0; border-radius:var(--sheet-radius) var(--sheet-radius) 0 0}
-#assign section {max-height:94vh; max-height:94dvh; overflow:auto; overscroll-behavior:contain; padding:14px clamp(12px,4vw,20px) 20px}
-.narrow ~ #assign section {padding-bottom:calc(16px + env(safe-area-inset-bottom))}
-#assign header {display:flex; align-items:flex-start; gap:8px; margin-bottom:15px}
-#assign header div {flex:1; min-width:0; padding-top:3px}
-#assign-label {display:block; font-size:.82em; font-weight:500; color:var(--muted); margin-bottom:4px}
-#assign-task {display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; overflow-wrap:anywhere; font-size:1.07em; font-weight:600; line-height:1.4}
-#assign button {margin:0; border:0; font:inherit; white-space:normal; color:inherit; cursor:pointer; touch-action:manipulation; -webkit-tap-highlight-color:transparent}
-#assign button:focus-visible {outline:2px solid var(--nt-primary); outline-offset:2px}
-#assign .close {display:grid; flex:none; place-items:center; width:44px; height:44px; padding:0; margin-right:-4px; border-radius:50%; background:none; color:var(--muted); box-shadow:none}
-#assign .close:is(:hover,:active) {background:var(--nt-press)}
-
 /* Phone: keep the four switches visible, with one list below the selection. */
 #app.narrow .tray, #app.narrow .tiles {margin-bottom:6px}
 .narrow .controls {display:grid; grid-template-columns:minmax(0,1fr); gap:4px; padding:2px 0 4px; container:actions / inline-size}
@@ -229,7 +209,8 @@ html:has(dialog[open]) {overflow:hidden}
 
 /* Keep longer labels intact when large counts or the user's type size need more room. */
 @container actions (max-width:22em) {
-  #app .tray-btn .io {display:none}
+  #app .tray-btn {gap:4px; padding-inline:5px}
+  #app .tray-btn .tray-arrow {display:none}
 }
 @container actions (max-width:19em) {
   #app.narrow .progress {gap:4px}
@@ -243,7 +224,7 @@ html:has(dialog[open]) {overflow:hidden}
 }
 
 @media (hover:hover) {
-  #app :is(.tools,header) button:hover,#app :is(.progress,.more,.empty,.inline-add,.move):hover,.row:not(.dragging):hover {background:var(--nt-press)}
+  #app :is(.tools,header) button:hover,#app :is(.progress,.tray-btn[aria-expanded=false],.more,.empty,.inline-add,.move):hover,.row:not(.dragging):hover {background:var(--nt-press)}
   #app :is(.tools,header) button:hover,#app .move:hover {color:var(--ink)}
   #app .tile[aria-pressed=false]:hover {background:var(--nt-press)}
   .row:not(.done) .complete:hover .circle {color:var(--accent); border-color:var(--accent); background:var(--tint)}
@@ -251,6 +232,7 @@ html:has(dialog[open]) {overflow:hidden}
 @media (prefers-reduced-motion:no-preference) {
   .circle,.row {transition:background-color .14s,color .14s,border-color .14s}
   .top > * {transition:opacity .12s ease-out}
+  .tray-arrow {transition:transform .16s ease-out}
   .complete:active .circle {transform:scale(.96)}
 }
 @media (max-width:1030px) {
@@ -269,7 +251,6 @@ html:has(dialog[open]) {overflow:hidden}
 @media (max-width:370px) {
   #app.narrow {padding-inline:min(10px,var(--nt-card-margin,10px))}
   .narrow .controls {font-size:.84em}
-  #app.narrow .tray-btn .io {display:none}
   .narrow .tiles {--pad:3px; gap:3px}
   #app .tile {padding-inline:6px; gap:5px}
   .tile .title {font-size:.8em}

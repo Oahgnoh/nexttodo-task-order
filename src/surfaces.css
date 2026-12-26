@@ -4,11 +4,9 @@
   --backing:var(--nt-surface);
   --veil:var(--nt-surface-container,var(--backing));
   --raised:linear-gradient(var(--veil),var(--veil)) var(--backing);
-  --sheet-radius:var(--nt-radius,16px);
 }
 :root[data-glass] {
   --veil:var(--nt-surface-high,var(--nt-surface));
-  --sheet-radius:min(32px,calc(var(--nt-radius,24px) + 4px));
 }
 /* Native cards sit directly on the host dialog's glass. Only the custom add form needs a backing. */
 :root[data-glass][data-dialog] .add-shell {background:var(--raised)}

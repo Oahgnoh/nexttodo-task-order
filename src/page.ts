@@ -1,7 +1,6 @@
 import { assign, collapsedLimit, group, isDone, localDay, overviewLimit, type Item, type Q } from './model';
 import { localize, navigateChoices, problem, quadrantNames, tr } from './shared';
 import { keyFor, markDone, paths, readBoard, setPin } from './store';
-import { createPicker } from './picker';
 import { chooseFolder, chooseSort, readOptions } from './filter-options';
 import { openFinished } from './finished';
 import { addLabel, clearDueCache, filtersLabel, paint, rulesLabel, type Board, type View } from './view';
@@ -23,10 +22,6 @@ let back: (() => void) | undefined;
 type Reveal = { id: string };
 let undo: (() => Promise<Reveal | void>) | undefined;
 let messageTimer: number;
-const picker = createPicker((id, q) => {
-  const task = board?.data.tasks.find(t => t.id === id);
-  if (task) void run(() => move(task, q));
-});
 
 // Renders replace the board. Keep the same control focused, never the next task's checkbox.
 function focusTarget() {
@@ -66,7 +61,6 @@ function draw() {
   if (!view.narrow) view.limit = desktopLimit();
   paint(root, board, view);
   if (view.narrow) shrinkTiles();
-  picker.sync(board);
   if (target) {
     const next = root.querySelector<HTMLElement>(target) ?? root.querySelector<HTMLElement>('.tile[aria-pressed=true]');
     next?.focus({ preventScroll:true });
@@ -111,7 +105,6 @@ async function drain() {
         // A newer data event gets another chance instead of being hidden by an older failure.
         if (dirty) continue;
         board = undefined;
-        picker.close();
         dragging = undefined;
         clearHighlight();
         dismiss();
@@ -230,6 +223,23 @@ function revealItem(id: string): boolean {
   }
   return !!row;
 }
+async function choosePlacement(id: string, inTray: boolean) {
+  const title = inTray ? tr('分配象限', 'Assign quadrant') : tr('调整象限', 'Change quadrant');
+  const result = await nt.ui.dialog('assign', {title, args:{id}});
+  // The board may have refreshed while NextTodo was showing the dialog.
+  if (loading) await loading;
+  const trigger = root.querySelector<HTMLButtonElement>(`.row[data-id="${CSS.escape(id)}"] .move`);
+  trigger?.focus({preventScroll:true});
+  if (!board || !trigger || !result || typeof result !== 'object' || Array.isArray(result)) return;
+  const { q, from } = result;
+  if (result.id !== id || typeof q !== 'number' || !Number.isInteger(q) || q < -1 || q > 4) return;
+  const current = board.pinned.get(id) ?? -1;
+  if (q === current) return;
+  if (from !== current) return nt.ui.toast(tr('分类已变更，请核对当前位置。','Placement changed. Check the current quadrant.'));
+  const task = board.data.tasks.find(t => t.id === id);
+  if (task) await move(task, q === -1 ? undefined : q as Q);
+}
+
 async function move(t: Item, q: Q | undefined) {
   if (!board || isDone(t)) return;
   const old = board.pinned.get(t.id);
@@ -366,7 +376,7 @@ async function click(b: HTMLElement) {
   if (t) {
     if (act === 'open') return nt.ui.open(t.id);
     if (act === 'complete') return complete(t);
-    if (act === 'move') return picker.sync(board,t.id);
+    if (act === 'move') return choosePlacement(t.id, q === 4);
   }
   switch (act) {
     case 'clear-star': view.filter.starOnly = false; break;

@@ -46,9 +46,9 @@ function minContrast(selector) {
   const matches=document.querySelectorAll(selector);
   if (!matches.length) throw Error('No text for contrast check: '+selector);
   return Math.min(...Array.from(matches,el=>{
-    const dialog=el.closest('dialog,.add-shell,#filters,#rules');
+    const dialog=el.closest('#assign,.add-shell,#filters,#rules');
     const css=getComputedStyle(dialog);
-    if(dialog.matches('#filters,#rules')) paint(css.getPropertyValue('--nt-surface'));
+    if(dialog.matches('#assign,#filters,#rules')) paint(css.getPropertyValue('--nt-surface'));
     else {paint(css.backgroundColor);paint(css.getPropertyValue('--nt-surface-high'))}
     const card=el.closest('.quadrant-card,nt-card');
     if(card) paint(getComputedStyle(card).backgroundColor);
@@ -66,20 +66,18 @@ export async function checkAppearance({size,load,click,evaluate,settle,screensho
     assert.ok(ratio>=4.5,selector);
   };
   await size(390,740);await load('index','.panel');await theme(true);
-  await click('.panel .move');
-  const panel=await surface('.panel'), picker=await surface('#assign');
-  console.log('Glass: card and assignment dialog',panel,picker);
-  await screenshot('glass-assign');
-  assert.equal(picker.alpha,255,'task rows must not show through the assignment sheet');
+  const panel=await surface('.panel');
   assert.equal(panel.radius,24);assert.ok(panel.alpha<255 && panel.alpha>0);
   assert.equal(panel.overflow,'clip');
-  assert.ok(picker.fits && picker.radius>=24 && !picker.bottomRadius);
   for (const dark of [true,false]) {
     await theme(dark);
-    await contrast('#assign-label,#assign-task,#assign .quadrant-copy > *');
-    assert.ok(await evaluate(`(() => { const r=s=>document.querySelector(s).getBoundingClientRect(), b=r('#assign .close'), i=r('#assign .close svg');
-      return Math.abs(b.x+b.width/2-i.x-i.width/2)<1 && Math.abs(b.y+b.height/2-i.y-i.height/2)<1;
-    })()`));
+    assert.ok(await evaluate(`(() => {const b=document.querySelector('.tray-btn'),p=document.querySelector('.progress');
+      return b.clientHeight>=44 && b.clientHeight===p.clientHeight && b.querySelector('.tray-icon').clientWidth>=18 &&
+        getComputedStyle(b).color===getComputedStyle(p).color && getComputedStyle(b).backgroundColor==='rgba(0, 0, 0, 0)';})()`));
+    await click('.tray-btn');
+    assert.ok(await evaluate(`document.querySelector('.tray-btn').ariaExpanded==='true' && getComputedStyle(document.querySelector('.tray-btn')).backgroundColor!=='rgba(0, 0, 0, 0)'`));
+    await screenshot(`inbox-glass-${dark?'dark':'light'}`);
+    await click('.tray-btn');
   }
   const switcher=await evaluate(`(() => {
     const s=getComputedStyle(document.querySelector('.tiles'));
@@ -87,11 +85,6 @@ export async function checkAppearance({size,load,click,evaluate,settle,screensho
   })()`);
   assert.deepEqual({pad:switcher.pad,gap:switcher.gap,bottom:switcher.bottom},{pad:3,gap:3,bottom:6});
   assert.equal((await surface('.tile:first-child')).radius,switcher.radius-switcher.pad);
-  await click('#assign .close');
-  await size(320,290);await click('.panel .move');await settle();
-  assert.equal(await evaluate('document.querySelector("#assign section").scrollTop'),0);
-  assert.ok(await evaluate(`(() => {const r=document.querySelector('#assign .close').getBoundingClientRect();return r.top>=0&&r.bottom<=innerHeight+1})()`));
-  await click('#assign .close');await size(390,740);
   await click('.tray-btn');
   for (const w of [390,320]) {
     await size(w,740);
@@ -116,12 +109,21 @@ export async function checkAppearance({size,load,click,evaluate,settle,screensho
   assert.equal(await evaluate(`document.querySelector('.single header').getBoundingClientRect().top`),0);
   assert.ok(await evaluate(`(() => {const rect=s=>document.querySelector(s).getBoundingClientRect();
     return Math.abs(rect('.single header').width-rect('.single .panel').width)<1;})()`));
-  await click('.row .move');
+  await size(390,620);await load('assign','#assign-task');
+  for(const dark of [true,false]) {
+    await theme(dark);
+    const picker=await surface('#assign');
+    assert.ok(picker.fits && picker.alpha===0 && picker.radius===0,'the host owns the dialog surface');
+    await contrast('#assign-task,#assign .quadrant-copy > *');
+    await screenshot(`glass-assign-${dark?'dark':'light'}`);
+  }
   await size(320,290);await evaluate(`document.body.style.fontSize='20px';nt.context.language='en';fire('context')`);await settle();
-  assert.ok((await surface('#assign')).fits);
+  assert.ok(await evaluate(`document.documentElement.scrollWidth<=innerWidth && scrollY===0 && document.querySelector('#assign [aria-current=true] strong').textContent==='Automatic'`));
   assert.ok(await evaluate(`Array.from(document.querySelectorAll('#assign button')).every(b=>b.scrollWidth<=b.clientWidth+1)`));
-  assert.ok(await evaluate(`(() => {const section=document.querySelector('#assign section');section.scrollTop=section.scrollHeight;
+  assert.ok(await evaluate(`(() => {window.scrollTo(0,document.documentElement.scrollHeight);
     const b=document.querySelector('#assign button[data-q="4"]'),r=b.getBoundingClientRect();return b.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));})()`));
+  await evaluate(`fixture.tasks=[];fire('data')`);await settle();
+  assert.ok(await evaluate(`log.close.length===1 && log.close[0]===null && !document.querySelector('.quadrant-card')`));
   await size(320,600);
   for (const [page,target,layer] of [['add','#task-title','.add-shell'],['filters','nt-switch','#filters'],['settings','#urgent-days','#rules']]) {
     await load(page,target);

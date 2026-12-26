@@ -1,0 +1,14 @@
+@import './quadrants.css';
+
+* {box-sizing:border-box}
+body {margin:0}
+#assign {
+  width:min(100%,520px); margin-inline:auto; padding:6px var(--nt-card-margin,16px) 16px;
+}
+#assign-task {
+  margin:0 2px 14px; font-size:1.04em; line-height:1.45; font-weight:600;
+  display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; overflow-wrap:anywhere;
+}
+#assign button {margin:0; border:0; font:inherit; white-space:normal; color:inherit; cursor:pointer; touch-action:manipulation; -webkit-tap-highlight-color:transparent}
+#assign button:focus-visible {outline:2px solid var(--nt-primary); outline-offset:2px}
+#assign[aria-busy] button {cursor:progress}

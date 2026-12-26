@@ -16,7 +16,7 @@ export function placementGrid(selected: number, automatic?: Q) {
     const auto = q === -1;
     const name = auto ? autoName : names[q];
     const hint = auto ? (moving ? names[automatic] : tr('按标星和截止日期', 'Star and due date')) : hints[q];
-    const attrs = moving ? `aria-current="${active}"${active ? ' autofocus' : ''}`
+    const attrs = moving ? `aria-current="${active}"`
       : `data-testid="quadrant-${auto ? 'auto' : q}" role="radio" aria-checked="${active}" tabindex="${active ? 0 : -1}"`;
     return `<button type="button" class="quadrant-card${active ? ' is-selected' : ''}" data-q="${q}" ${attrs}>
       <span class="glyph">${icon(auto ? 'auto' : quadrantIcons[q])}</span>

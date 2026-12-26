@@ -9,6 +9,7 @@ import { setTimeout as wait } from 'node:timers/promises';
 import { checkAppearance } from './appearance.mjs';
 import { checkAddLayout } from './add-layout.mjs';
 import { mockHostControls } from './native-controls.mjs';
+import { mockAssignment } from './assignment-host.mjs';
 
 function mock() {
   const handlers = {};
@@ -65,6 +66,7 @@ function mock() {
         const result=window.dialogResult??null;window.dialogResult=null;return result},pickDate:async()=>date(1),pickTime:async()=>'19:15',pickFolder:async()=>'f2'},
   };
   if(location.pathname.endsWith('/filters.html')) nt.context.args={range:'all',folder:'',sort:'due',starOnly:false,done:false,compact:false,narrow:location.hash!=='#desktop'};
+  if(location.pathname.endsWith('/assign.html')) nt.context.args={id:'t13'};
   document.addEventListener('DOMContentLoaded',()=>{
     const el=document.createElement('style');el.textContent=`
       :root { --nt-font:'Segoe UI','Microsoft YaHei UI',sans-serif;--nt-font-size:16px;--nt-space:8px;--nt-line-height:1.45;
@@ -130,7 +132,7 @@ async function load(name,selector,fragment=''){
   throw Error(`Failed to render ${name} ${JSON.stringify(errors)}`);
 }
 async function click(selector){
-  await evaluate(`(() => {const el=document.querySelector(${JSON.stringify(selector)});(el.matches('nt-button') ? el.shadowRoot.querySelector('button') : el).click()})()`);await settle();
+  await evaluate(`(() => {const el=(window.pickerDoc?.querySelector(${JSON.stringify(selector)}) ?? document.querySelector(${JSON.stringify(selector)}));(el.matches('nt-button') ? el.shadowRoot.querySelector('button') : el).click()})()`);await settle();
 }
 const native = (selector, part) => `document.querySelector(${JSON.stringify(selector)}).shadowRoot.querySelector(${JSON.stringify(part)})`;
 async function clickNative(selector, part){
@@ -190,7 +192,7 @@ async function checkFilters(){
 }
 async function keyboard(selector,key) {
   await evaluate(`(() => {
-    const el=document.querySelector(${JSON.stringify(selector)});el.focus();
+    const el=(window.pickerDoc??document).querySelector(${JSON.stringify(selector)});el.focus();
     el.dispatchEvent(new KeyboardEvent('keydown',{key:${JSON.stringify(key)},bubbles:true,cancelable:true}));
   })()`);await settle();
 }
@@ -231,7 +233,7 @@ async function checkLayout(width){
   await checkToolbar();
   const metrics=await evaluate(`(() => {
     const rect=s=>document.querySelector(s).getBoundingClientRect();
-    const native=[...document.querySelectorAll('.ranges,.tray-btn')].flatMap(el=>[...el.shadowRoot.querySelectorAll('button')]);
+    const native=[...document.querySelector('.ranges').shadowRoot.querySelectorAll('button')];
     const clipped=[...native,...document.querySelectorAll('.tile,.ranges,.controls button,.controls,.toolbar,.top,.copy,.title,.hint,.panel header')]
       .filter(el=>el.scrollWidth>el.clientWidth+1).map(el=>el.textContent.trim());
     const visibleGlyphs=[...document.querySelectorAll('.glyph use')].filter(el=>el.getBoundingClientRect().width>0).length;
@@ -257,30 +259,33 @@ async function checkAssignment(){
   assert.equal(await evaluate(`document.querySelector('.assign-label').textContent`),'分配');
   const id=await evaluate(`document.querySelector('.tray .row').dataset.id`);
   await click(first);
-  assert.match(await evaluate(`document.querySelector('#assign-current').textContent`),/自动分类 · 待分配/);
-  assert.ok(await evaluate(`document.querySelector('#assign-current').hidden && !document.querySelector('#assign header').innerText.includes('当前')`));
-  assert.equal(await evaluate(`document.querySelector('#assign-task').textContent===fixture.tasks.find(t=>t.id==='${id}').title`),true);
-  assert.equal(await evaluate(`document.querySelector('#assign [aria-current=true] small').textContent`),'待分配');
-  assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('#assign .quadrant-card'),b=>b.dataset.q)`),['0','1','2','3','-1','4']);
-  assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('#assign .quadrant-card'),b=>b.querySelector('.glyph use').getAttribute('href'))`),['#bolt','#plan','#chat','#pause','#auto','#inbox']);
-  assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('#assign .quadrant-card'),b=>b.querySelector('strong').textContent).slice(0,4)`),['立即处理','计划安排','尽快协调','暂时搁置']);
-  assert.equal(await evaluate(`new Set([...document.querySelectorAll('#assign .quadrant-card')].slice(0,4).map(b=>getComputedStyle(b).backgroundColor)).size`),4);
-  assert.equal(await evaluate(`Array.from(document.querySelectorAll('.tile')).every((tile,i)=>getComputedStyle(tile).getPropertyValue('--tone')===getComputedStyle(document.querySelectorAll('#assign .quadrant-card')[i]).getPropertyValue('--tone'))`),true);
+  assert.deepEqual(await evaluate('log.dialogs.at(-1)'),['assign',{title:'分配象限',args:{id}}]);
+  assert.ok(await evaluate(`!document.querySelector('dialog,#assign') && !pickerDoc.querySelector('dialog,header,.close') && !window.back`));
+  assert.equal(await evaluate(`pickerDoc.querySelector('#assign-task').textContent===fixture.tasks.find(t=>t.id==='${id}').title`),true);
+  assert.equal(await evaluate(`pickerDoc.querySelector('#assign [aria-current=true] small').textContent`),'待分配');
+  assert.deepEqual(await evaluate(`Array.from(pickerDoc.querySelectorAll('#assign .quadrant-card'),b=>b.dataset.q)`),['0','1','2','3','-1','4']);
+  assert.deepEqual(await evaluate(`Array.from(pickerDoc.querySelectorAll('#assign .quadrant-card'),b=>b.querySelector('.glyph use').getAttribute('href'))`),['#bolt','#plan','#chat','#pause','#auto','#inbox']);
+  assert.deepEqual(await evaluate(`Array.from(pickerDoc.querySelectorAll('#assign .quadrant-card'),b=>b.querySelector('strong').textContent).slice(0,4)`),['立即处理','计划安排','尽快协调','暂时搁置']);
+  assert.equal(await evaluate(`new Set([...pickerDoc.querySelectorAll('#assign .quadrant-card')].slice(0,4).map(b=>getComputedStyle(b).backgroundColor)).size`),4);
+  assert.equal(await evaluate(`Array.from(document.querySelectorAll('.tile')).every((tile,i)=>getComputedStyle(tile).getPropertyValue('--tone')===getComputedStyle(pickerDoc.querySelectorAll('#assign .quadrant-card')[i]).getPropertyValue('--tone'))`),true);
   for(const width of [320,390]) {
     await size(width,714,2);
-    assert.ok(await evaluate(`Array.from(document.querySelectorAll('#assign button')).every(b=>{
-      const r=b.getBoundingClientRect();return r.width>=44 && r.height>=44 && b.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+    assert.ok(await evaluate(`Array.from(pickerDoc.querySelectorAll('#assign button')).every(b=>{
+      const r=b.getBoundingClientRect();return r.width>=44 && r.height>=44 && b.contains(pickerDoc.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
     })`));
-    assert.ok(await evaluate(`[...document.querySelectorAll('#assign .quadrant-copy > *')].every(el=>el.clientHeight<1.1*parseFloat(getComputedStyle(el).lineHeight))`));
+    assert.ok(await evaluate(`[...pickerDoc.querySelectorAll('#assign .quadrant-copy > *')].every(el=>el.clientHeight<1.1*parseFloat(getComputedStyle(el).lineHeight))`));
   }
   await screenshot('assign');
   await keyboard(destination(0),'ArrowDown');
-  assert.equal(await evaluate('document.activeElement.dataset.q'),'2');
+  assert.equal(await evaluate('pickerDoc.activeElement.dataset.q'),'2');
   await keyboard(destination(2),'Escape');
-  assert.ok(await evaluate(`!document.querySelector('#assign').open && document.activeElement.matches('.tray .move') && !window.back`));
-  await click(first);await evaluate('window.back()');await settle();
-  assert.equal(await evaluate(`document.querySelector('#assign').open`),false);
-  await click(first);await click('#assign .close');await click(first);await click('#assign');
+  assert.ok(await evaluate(`!window.pickerDoc && document.activeElement.matches('.tray .move') && !window.back`));
+  await click(first);await evaluate('dismissPicker()');await settle();
+  assert.ok(await evaluate(`!window.pickerDoc`));
+  await click(first);await click('#host-assignment button');await click(first);await click('#host-assignment');
+  await click(first);await evaluate('window.closeFailures=1');await click(destination(0));
+  assert.ok(await evaluate(`!!pickerDoc && log.toast.at(-1).includes('操作太频繁') && !log.writes.length`));
+  await click(destination(-1));
   await click(first);await click(destination(-1));
   assert.equal(await evaluate('log.writes.length+log.ops.length'),0);
   await evaluate('window.noSpace=true');await click(first);await click(destination(0));
@@ -299,27 +304,30 @@ async function checkAssignment(){
   await click(first);await click(destination(3));
   assert.ok(await evaluate(`!document.querySelector('.tray') && document.querySelector('.panel').dataset.q==='3' && !!document.querySelector('.panel .targeted')`));
   await click('.panel .targeted .move');
-  assert.match(await evaluate(`document.querySelector('#assign-current').textContent`),/已固定 · 暂时搁置/);
-  assert.equal(await evaluate(`document.querySelector('#assign [aria-current=true] small').textContent`),'已固定');
-  assert.equal(await evaluate(`document.querySelector('#assign [aria-current=true]').dataset.q`),'3');
+  assert.equal(await evaluate('log.dialogs.at(-1)[1].title'),'调整象限');
+  assert.equal(await evaluate(`pickerDoc.querySelector('#assign [aria-current=true] small').textContent`),'已固定');
+  assert.equal(await evaluate(`pickerDoc.querySelector('#assign [aria-current=true]').dataset.q`),'3');
   await click('#assign button[data-q="-1"] small');
   assert.equal(await evaluate(`document.querySelectorAll('.tray .move').length`),1);
   assert.equal(await evaluate('log.ops.length'),0);
   await click(first);await click(destination(4));
   assert.ok(await evaluate(`!!document.querySelector('.tray .assign-label .io')`));
-  await click(first);
   await evaluate(`nt.context.language='en';nt.context.theme.dark=true;fire('context')`);await settle();
-  assert.equal(await evaluate(`document.querySelector('#assign-label').textContent`),'Assign quadrant');
+  await click(first);
+  assert.equal(await evaluate(`log.dialogs.at(-1)[1].title`),'Assign quadrant');
+  assert.equal(await evaluate(`pickerDoc.querySelector('[aria-current=true] small').textContent`),'Pinned');
   await screenshot('assign-dark');
-  await evaluate(`document.body.style.fontSize='20px';fixture.tasks.find(t=>memory.get('q:'+t.id)===4).title='<b>long</b>'.repeat(30);fire('data')`);await settle();
-  assert.equal(await evaluate(`document.querySelectorAll('#assign-task b').length`),0);
+  await evaluate(`pickerDoc.body.style.fontSize='20px';fixture.tasks.find(t=>memory.get('q:'+t.id)===4).title='<b>long</b>'.repeat(30);fire('data')`);await settle();
+  assert.equal(await evaluate(`pickerDoc.querySelector('#assign-task').textContent`),'<b>long</b>'.repeat(30));
+  assert.equal(await evaluate(`pickerDoc.querySelectorAll('#assign-task b').length`),0);
   for(const [w,h] of [[320,550],[600,290],[950,700]]){
     await size(w,h);
-    assert.ok(await evaluate(`(() => { const d=document.querySelector('#assign');return d.open && d.scrollWidth<=d.clientWidth && d.getBoundingClientRect().bottom<=innerHeight+1 && [...d.querySelectorAll('button')].every(b=>b.clientHeight>=44 && b.scrollWidth<=b.clientWidth+1) })()`));
+    assert.ok(await evaluate(`(() => { const d=pickerDoc.querySelector('#assign'),f=document.querySelector('#host-assignment iframe');
+      return d.scrollWidth<=d.clientWidth && f.clientHeight>=d.offsetHeight && document.querySelector('#host-assignment section').getBoundingClientRect().bottom<=innerHeight+1 && [...d.querySelectorAll('button')].every(b=>b.clientHeight>=44 && b.scrollWidth<=b.clientWidth+1) })()`));
   }
   const n=await evaluate('log.writes.length');
   await evaluate(`fixture.tasks.find(t=>memory.get('q:'+t.id)===4).status='done';fire('data')`);await settle();
-  assert.ok(await evaluate(`!document.querySelector('#assign').open && !window.back`));
+  assert.ok(await evaluate(`!window.pickerDoc && !window.back`));
   assert.equal(await evaluate('log.writes.length'),n);
 }
 async function checkDailyList() {
@@ -467,8 +475,8 @@ async function checkCompact() {
 async function checkPinCache() {
   await size(1150,760);await load('index','.panel');
   await click('[data-id=t3] .move');
-  assert.match(await evaluate(`document.querySelector('#assign-current').textContent`),/自动分类 · 计划安排/);
-  assert.match(await evaluate(`document.querySelector('#assign [data-q="1"].quadrant-card small').textContent`),/固定/);
+  assert.equal(await evaluate(`pickerDoc.querySelector('[aria-current=true] small').textContent`),'计划安排');
+  assert.match(await evaluate(`pickerDoc.querySelector('#assign [data-q="1"].quadrant-card small').textContent`),/固定/);
   await click(destination(1));assert.match(await evaluate(`document.querySelector('#feedback').textContent`),/已固定在「计划安排」/);
   await click('[data-id=t3] .move');await click(destination(-1));
   assert.equal(await evaluate(`memory.has('q:t3')`),false);
@@ -476,7 +484,7 @@ async function checkPinCache() {
     memory.clear();fixture.tasks.forEach(t=>memory.set('q:'+t.id,0));fire('data')`);
   await evaluate(`log.reads=[]`);await click('[data-id=p0] .move');await click(destination(1));
   const reads=await evaluate(`log.reads.filter(k=>k.startsWith('q:'))`);
-  console.log('150 pins: reads to move one',reads.length);assert.deepEqual(reads,['q:p0']);
+  console.log('150 pins: preview + verify only the chosen pin',reads.length);assert.deepEqual(reads,['q:p0','q:p0']);
   await evaluate(`memory.set('q:p1',2);fire('data')`);
   assert.ok(await evaluate(`!!document.querySelector('.panel[data-q="2"] [data-id=p1]')`));
   await evaluate(`memory.delete('q:p1');fire('data')`);
@@ -531,10 +539,12 @@ async function checkNativeSettings() {
 async function verify(){
   const plugin=JSON.parse(readFileSync(path.join(root,'dist/plugin/plugin.json'),'utf8'));
   const page=plugin.pages.find(p=>p.id==='matrix');
-  assert.deepEqual(page.title,plugin.name);
+  assert.deepEqual(page.title,{zh:'事序',en:'Task Order'});
+  assert.deepEqual(plugin.name,{zh:'事序（四象限）',en:'Task Order (Quadrants)'});
   assert.equal(page.icon,plugin.icon);
   assert.deepEqual(plugin.dialogs.find(d=>d.id==='finished'),{id:'finished',file:'finished.html'});
   assert.deepEqual(plugin.dialogs.find(d=>d.id==='filters'),{id:'filters',file:'filters.html'});
+  assert.deepEqual(plugin.dialogs.find(d=>d.id==='assign'),{id:'assign',file:'assign.html'});
   const endpoint=path.join(profile,'DevToolsActivePort');
   for(let i=0;i<150 && !existsSync(endpoint);i++) { if(proc.exitCode!=null) throw Error('Renderer exit '+proc.exitCode);await wait(80); }
   const port=Number(readFileSync(endpoint,'utf8').split('\n')[0]);
@@ -547,7 +557,8 @@ async function verify(){
   };
   await new Promise((resolve,reject)=>{ws.onopen=resolve;ws.onerror=reject});
   await call('Page.enable');await call('Runtime.enable');
-  await call('Page.addScriptToEvaluateOnNewDocument',{source:`(${mock.toString()})();(${mockHostControls.toString()})();`});
+  const assignHtml=readFileSync(path.join(root,'dist/plugin/assign.html'),'utf8');
+  await call('Page.addScriptToEvaluateOnNewDocument',{source:`(${mock.toString()})();(${mockHostControls.toString()})();(${mockAssignment.toString()})(${JSON.stringify(assignHtml)});`});
   let hosts=0;
   const loadHost=async html=>{
     const file=path.join(profile,`add-host-${++hosts}.html`);writeFileSync(file,html);
@@ -559,13 +570,13 @@ async function verify(){
   await size(1150,760,2);await load('index','.panel');
   assert.equal(await evaluate('document.querySelector(".ranges").tagName'),'NT-SEGMENTED');
   assert.deepEqual(await evaluate('[...document.querySelectorAll(".ranges option")].map(o=>o.value)'),['all','today','week','none']);
-  const installedRanges=native('.ranges','[data-value="today"]'), installedInbox=native('.tray-btn','button');
+  const installedRanges=native('.ranges','[data-value="today"]'), installedInbox=`document.querySelector('.tray-btn')`;
   await evaluate(`window.rangePart=${installedRanges};rangePart.focus();rangePart.click()`);await settle();
   await evaluate('fire("data")');await settle();
   assert.ok(await evaluate(`${installedRanges}===rangePart && document.activeElement.matches('.ranges') && rangePart.getAttribute('aria-pressed')==='true'`));
   await selectRange('all');
   await evaluate(`window.inboxPart=${installedInbox};inboxPart.focus();inboxPart.click()`);await settle();
-  assert.ok(await evaluate(`${installedInbox}===inboxPart && document.activeElement.matches('nt-button.tray-btn[aria-expanded=true]') && document.querySelector('.tray')`));
+  assert.ok(await evaluate(`${installedInbox}===inboxPart && document.activeElement.matches('button.tray-btn[aria-expanded=true]') && document.querySelector('.tray')`));
   await keyboard('.tray-btn','Escape');
   assert.equal(await evaluate(`document.querySelector('.tray-btn').getAttribute('aria-expanded')`),'false');
   await checkHostTheme('.panel','rgb(255, 255, 255)','rgb(38, 43, 51)');
