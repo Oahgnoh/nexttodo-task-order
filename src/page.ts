@@ -2,9 +2,9 @@ import { assign, collapsedLimit, group, isDone, localDay, overviewLimit, type It
 import { localize, navigateChoices, problem, quadrantNames, tr } from './shared';
 import { keyFor, markDone, paths, readBoard, setPin } from './store';
 import { refreshCard } from './card';
-import { chooseFolder, chooseSort, displayChannel, optionsKey, readOptions } from './filter-options';
+import { chooseFolder, chooseSort, displayChannel, optionsKey, readOptions, saveOptions } from './filter-options';
 import { openFinished } from './finished';
-import { pickInInbox } from './inbox';
+import { inboxTask, pickInInbox } from './inbox';
 import { bindTouchDrag } from './touch-drag';
 import { addLabel, clearDueCache, paint, phoneGrid, type Board, type View } from './view';
 import './page.css';
@@ -21,6 +21,7 @@ const view: View = {
   active: 0, focus: null, inbox: false, compact: false, grid: true, narrow: isNarrow(), limit: 1, inboxExpanded: false,
 };
 let board: Board | undefined;
+let inboxPicker: ReturnType<typeof pickInInbox> | undefined;
 let loading: Promise<void> | undefined;
 let dirty = false, busy = false;
 let dragging: string | undefined;
@@ -30,7 +31,9 @@ let undo: (() => Promise<Reveal | void>) | undefined;
 let messageTimer: number;
 let optionsRevision = 0;
 let optionsTimer: number | undefined;
+let optionsWrite: Promise<void> | undefined;
 let offscreen = false;
+const changes = inboxOnly ? undefined : displayChannel();
 const inboxArgs = inboxOnly ? readOptions(nt.context.args) : undefined;
 if (inboxArgs) {
   const {compact, grid, ...filter} = inboxArgs;
@@ -46,11 +49,14 @@ function scheduleDisplayCheck(delay = 400) {
   optionsTimer = window.setTimeout(() => void loadPreferences(true), delay);
 }
 
-// Refresh only the four local switches; folder, date and sort are session state.
+// Refresh the complete device-local board state. Inbox dialogs use their opener
+// arguments instead, so they remain a deliberate snapshot for that dialog.
 async function loadPreferences(quiet = false) {
   if (inboxOnly) return;
   clearTimeout(optionsTimer);
   const revision = ++optionsRevision;
+  if (optionsWrite) await optionsWrite;
+  if (revision !== optionsRevision) return;
   let raw: unknown;
   try { raw = await nt.device.storage.get(optionsKey); }
   catch (error) {
@@ -63,14 +69,48 @@ async function loadPreferences(quiet = false) {
   scheduleDisplayCheck();
   const options = readOptions(raw);
   if (!options) return;
-  if (view.grid === options.grid && view.compact === options.compact && view.filter.starOnly === options.starOnly && view.filter.done === options.done) return;
+  if (board) validateFolder(options, board);
+  const changed = view.grid !== options.grid || view.compact !== options.compact
+    || view.filter.range !== options.range || view.filter.folder !== options.folder
+    || view.filter.sort !== options.sort || view.filter.starOnly !== options.starOnly
+    || view.filter.done !== options.done;
+  if (!changed) return;
   if (view.narrow && view.grid !== options.grid && view.focus !== null) zoom(null);
-  view.filter.starOnly = options.starOnly;
-  view.filter.done = options.done;
+  Object.assign(view.filter, {
+    range: options.range, folder: options.folder, sort: options.sort,
+    starOnly: options.starOnly, done: options.done,
+  });
   view.compact = options.compact;
   view.grid = options.grid;
   // Layout can use the last snapshot even when the next task/pin read is slow.
   if (board) draw();
+}
+
+function validateFolder(filter: View['filter'], snapshot: Board) {
+  if (filter.folder && filter.folder !== 'root' && !paths(snapshot.data).has(filter.folder)) filter.folder = '';
+}
+
+async function changeFilters(patch: Partial<View['filter']>) {
+  const notifySettings = patch.starOnly !== undefined && view.filter.starOnly !== patch.starOnly;
+  ++optionsRevision;
+  Object.assign(view.filter, patch);
+  draw();
+  const write = (optionsWrite ?? Promise.resolve()).then(async () => {
+    await saveOptions(patch);
+    // Top filters never write to synced storage. Only clearing a switch needs
+    // to wake a settings frame that cannot share our broadcast channel.
+    if (!notifySettings) return;
+    try { changes?.postMessage('changed'); } catch { /* Isolated frames rely on the host. */ }
+    await nt.storage.set('board-display-revision', nt.id());
+  });
+  const pending = optionsWrite = write.catch(() => {});
+  try { await write; }
+  finally {
+    if (optionsWrite === pending) {
+      optionsWrite = undefined;
+      scheduleDisplayCheck();
+    }
+  }
 }
 
 // Renders replace the board. Keep the same control focused, never the next task's checkbox.
@@ -142,6 +182,7 @@ function draw() {
   localize();
   if (!view.narrow) view.limit = desktopLimit();
   paint(root, board, view);
+  inboxPicker?.update(board);
   if (grid) {
     if (view.focus === null) {
       fitRows();
@@ -199,6 +240,7 @@ async function drain() {
         // A newer data event gets another chance instead of being hidden by an older failure.
         if (dirty) continue;
         board = undefined;
+        inboxPicker?.update();
         cancelTouch();
         dragging = undefined;
         clearHighlight();
@@ -208,10 +250,16 @@ async function drain() {
         return;
       }
       if (dirty) continue;
-      const firstLoad = !board;
+      const previous = board;
       board = snapshot;
-      if (firstLoad) scheduleDisplayCheck();
-      if (view.filter.folder && view.filter.folder !== 'root' && !paths(board.data).has(view.filter.folder)) view.filter.folder = '';
+      if (!previous) scheduleDisplayCheck();
+      // Synced plugin writes can reach a visible page without a background
+      // task/changed event. Relay the fresh snapshot, including pin removals.
+      else if (!reuse && (previous.rules.days !== board.rules.days || previous.rules.undatedInbox !== board.rules.undatedInbox
+        || previous.pinned.size !== board.pinned.size || [...board.pinned].some(([id,q]) => previous.pinned.get(id) !== q))) {
+        void refreshCard(board);
+      }
+      validateFolder(view.filter, board);
       draw();
     }
   } finally { loading = undefined; reuse = undefined; }
@@ -350,13 +398,17 @@ async function choosePlacement(id: string, inTray: boolean) {
   const title = inTray ? tr('分配象限', 'Assign quadrant') : tr('调整象限', 'Change quadrant');
   const taskBefore = placement(id)?.item;
   if (!taskBefore || !board) return;
-  const result = inboxOnly ? await pickInInbox(root, board, taskBefore) : await nt.ui.dialog('assign', {title, args:{id}});
+  if (inboxOnly) inboxPicker = pickInInbox(root, board, id);
+  const result = inboxPicker ? await inboxPicker.result : await nt.ui.dialog('assign', {title, args:{id}});
+  inboxPicker = undefined;
   // The board may have refreshed while NextTodo was showing the dialog.
   if (loading) await loading;
   const row = root.querySelector<HTMLElement>(`.row[data-id="${CSS.escape(id)}"]:not(.done)`);
   const trigger = row?.querySelector<HTMLButtonElement>('.move');
   trigger?.focus({preventScroll:true});
-  if (!board || !trigger || !result || typeof result !== 'object' || Array.isArray(result)) return;
+  if (!board || !result || typeof result !== 'object' || Array.isArray(result)) return;
+  // A new automatic rule can move the task out of the Inbox while choosing.
+  if (!trigger && !(inboxOnly && inboxTask(board, id))) return;
   const { q, from } = result;
   if (result.id !== id || typeof q !== 'number' || !Number.isInteger(q) || q < -1 || q > 4) return;
   const current = board.pinned.get(id) ?? -1;
@@ -463,28 +515,25 @@ async function add(q: Q): Promise<void> {
   if (t && view.narrow && placement(t.id)?.q === 4 && revealItem(t.id)) return openInbox(t.id);
   if (t && board && !revealItem(t.id)) {
     message(tr('已添加，当前筛选下不可见。','Added outside the current filter.'), async () => {
-      await clearStar();
-      Object.assign(view.filter, {range:'all', folder:''});
+      await clearFilters();
       return {id:t.id};
     },tr('清除筛选并查看','Clear filters and show'));
   }
 }
 
-async function clearStar() {
-  if (!view.filter.starOnly) return;
-  ++optionsRevision;
-  clearTimeout(optionsTimer);
-  try {
-    await nt.device.storage.set(optionsKey, {...view.filter, compact:view.compact, grid:view.grid, starOnly:false});
-    view.filter.starOnly = false;
-  } finally { scheduleDisplayCheck(); }
+function clearFilters() {
+  return changeFilters({range:'all', folder:'', ...(view.filter.starOnly && {starOnly:false})});
 }
 
 async function menu(at: HTMLElement, which: string) {
   if (!board) return;
-  if (which === 'folder') await chooseFolder(at, view.filter, board.data);
-  else if (which === 'sort') await chooseSort(at, view.filter);
-  draw();
+  if (which === 'folder') {
+    const folder = await chooseFolder(at, view.filter, board.data);
+    if (folder !== undefined && folder !== view.filter.folder) await changeFilters({folder});
+  } else {
+    const sort = await chooseSort(at, view.filter);
+    if (sort !== undefined && sort !== view.filter.sort) await changeFilters({sort});
+  }
 }
 
 async function click(b: HTMLElement) {
@@ -501,9 +550,9 @@ async function click(b: HTMLElement) {
     if (act === 'move') return choosePlacement(t.id, q === 4);
   }
   switch (act) {
-    case 'clear-filters': await clearStar(); Object.assign(view.filter, {range:'all', folder:''}); break;
-    case 'clear-star': await clearStar(); break;
-    case 'clear-folder': view.filter.folder = ''; break;
+    case 'clear-filters': return clearFilters();
+    case 'clear-star': return changeFilters({starOnly:false});
+    case 'clear-folder': return changeFilters({folder:''});
     case 'finished': return openFinished(view);
     case 'inbox':
       if (view.narrow) return openInbox();
@@ -577,8 +626,7 @@ root.addEventListener('change', e => {
   if (!(e.target instanceof HTMLElement) || !e.target.matches('.ranges')) return;
   const range = e.target.getAttribute('value');
   if (range !== 'all' && range !== 'today' && range !== 'week' && range !== 'none') return;
-  view.filter.range = range;
-  draw();
+  if (view.filter.range !== range) void changeFilters({range}).catch(error => nt.ui.toast(problem(error)));
 });
 
 document.addEventListener('keydown', e => {
@@ -652,7 +700,6 @@ window.addEventListener('resize', () => {
 window.addEventListener('scroll', () => { if (view.narrow) shrinkTiles(); }, {passive:true});
 nt.on('data', dataChanged);
 if (!inboxOnly) {
-  const changes = displayChannel();
   if (changes) changes.onmessage = e => { if (e.data === 'changed') void loadPreferences(); };
   const resumeDisplay = () => { if (board) void loadPreferences(); };
   window.addEventListener('focus', resumeDisplay);

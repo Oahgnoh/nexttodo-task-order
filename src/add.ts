@@ -4,7 +4,8 @@ import { escape as esc, localize, navigateChoices, quadrantNames, tr as t } from
 import { icon, symbols } from "./icons";
 import { placementGrid } from "./choices";
 import { assign, localDay } from "./model";
-import { paths, readRules } from "./store";
+import { paths, readRules, ruleKey } from "./store";
+import { refreshCard } from "./card";
 
 const app = document.querySelector<HTMLElement>("#app .add-shell");
 const state: {
@@ -43,6 +44,7 @@ let dateRequest = 0;
 let timeRequest = 0;
 let rules = readRules(null);
 let customRoot = '';
+let rulesRevision = 0;
 
 function destination() {
   if (state.q !== -1) return t('手动固定','Pin manually');
@@ -71,6 +73,18 @@ function args(): void {
   state.folder = typeof input.folder === "string" && input.folder.length > 0 ? input.folder : null;
   state.date = normalizeDate(input.date);
   state.starred = input.starred === true;
+}
+
+async function syncRules() {
+  const request = ++rulesRevision;
+  try {
+    const next = readRules(await nt.storage.get(ruleKey));
+    if (request !== rulesRevision || state.createdId) return;
+    if (next.days === rules.days && next.undatedInbox === rules.undatedInbox) return;
+    rules = next;
+    // Leave the live title input (including IME composition) and manual choice alone.
+    if (state.q === -1) document.querySelector('.placement')!.innerHTML = destination();
+  } catch { /* Keep the last preview when the host is temporarily unavailable. */ }
 }
 
 function render(focus?: string): void {
@@ -210,6 +224,7 @@ async function submit(): Promise<void> {
   if (state.q >= 0) {
     try {
       await nt.storage.set(`q:${id}`, state.q);
+      void refreshCard();
     } catch (error) {
       state.submitting = false;
       state.createdQ = state.q;
@@ -232,6 +247,7 @@ async function closeCreated(): Promise<void> {
   if (state.classificationPending && state.createdQ !== null && state.createdQ >= 0) {
     try {
       await nt.storage.set(`q:${state.createdId}`, state.createdQ);
+      void refreshCard();
       state.classificationPending = false;
     } catch (error) {
       state.submitting = false;
@@ -370,6 +386,7 @@ function init(): void {
   localize();
   state.language = nt.context.language === "en" ? "en" : "zh";
   render();
+  void syncRules();
   const initial = state.folder;
   if (initial) void nt.data().then(data => {
     const name = data.folders.find(f => f.id === initial)?.name;
@@ -385,6 +402,8 @@ function init(): void {
     state.language = context.language;
     render();
   });
+  nt.on("data", syncRules);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) void syncRules(); });
   const title = document.querySelector<HTMLInputElement>("#task-title");
   title?.focus({preventScroll:true});
 }

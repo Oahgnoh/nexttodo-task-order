@@ -1,4 +1,4 @@
-import { displayChannel, optionsKey, readOptions } from './filter-options';
+import { displayChannel, optionsKey, readOptions, saveOptions } from './filter-options';
 import { refreshCard } from './card';
 import { localize, problem, tr } from './shared';
 import { readRules, ruleKey, type Rules } from './store';
@@ -17,7 +17,9 @@ let noticePending = false;
 let timer: number | undefined;
 let saving = false;
 let finishing = false;
-let failure: 'save' | 'notify' | 'close' | undefined;
+let syncRevision = 0;
+let syncPending = false;
+let failure: 'save' | 'notify' | 'close' | 'conflict' | undefined;
 
 const toggle = (key: Switch, label: string, note = '') => `<nt-row data-option="${key}">${label}${note ? `<span slot="sub">${note}</span>` : ''}
   <nt-switch id="option-${key}" slot="end" aria-label="${label}"></nt-switch></nt-row>`;
@@ -78,14 +80,21 @@ function update() {
     ? `<span>${tr('部分设置尚未保存。', 'Some settings were not saved.')}</span><nt-button variant="text" id="retry-save">${tr('重试保存', 'Retry save')}</nt-button>`
     : failure === 'notify'
       ? `<span>${tr('设置已保存在本机，但未能通知看板刷新。', 'Settings saved locally, but the board could not be notified.')}</span><nt-button variant="text" id="retry-save">${tr('重试刷新', 'Retry refresh')}</nt-button>`
+    : failure === 'conflict'
+      ? tr('设置已被其他页面更新，已载入最新内容。请核对后再保存。', 'These settings changed elsewhere. The latest values are loaded; review them before saving.')
     : failure === 'close' ? tr('设置已保存，请再点「完成」关闭窗口。', 'Settings saved. Tap Done again to close.') : '';
 }
 
+const differentRules = (a: Rules, b: Rules) => a.days !== b.days || a.undatedInbox !== b.undatedInbox;
 const displayChanged = () => switches.some(key => preferences[key] !== savedPreferences[key]);
 
 async function saveDisplay(display: Preferences, changed: boolean) {
   if (changed) {
-    await nt.device.storage.set(optionsKey, {range:'all', folder:'', sort:'due', ...display});
+    // A board can clear Starred only before its notification reaches us.
+    // Write just the switches edited here, never the entire stale form.
+    const patch: Partial<Preferences> = {};
+    for (const key of switches) if (display[key] !== savedPreferences[key]) patch[key] = display[key];
+    await saveOptions(patch);
     savedPreferences = display;
     noticePending = true;
     try { changes?.postMessage('changed'); } catch { /* Isolated frames rely on the host. */ }
@@ -101,12 +110,25 @@ async function save() {
   clearTimeout(timer);
   if (saving) return; // The running writer will pick up the latest draft and any Done request.
   saving = true;
+  ++syncRevision;
   try {
     while (true) {
-      const rulesChanged = current.days !== saved.days || current.undatedInbox !== saved.undatedInbox;
+      const rulesChanged = differentRules(current, saved);
       const localChanged = displayChanged();
       if (!rulesChanged && !localChanged && !noticePending) break;
       const draft = current, display = preferences;
+      // Do not write a draft over a rule update that arrived after this page
+      // was opened. The external value becomes the new baseline instead.
+      if (rulesChanged) {
+        const latest = readRules(await nt.storage.get(ruleKey));
+        if (differentRules(latest, saved)) {
+          current = saved = latest;
+          finishing = false;
+          failure = 'conflict';
+          update();
+          continue; // Still save an independent local switch changed at the same time.
+        }
+      }
       // A failed device write must not discard or repeat a successful synced rule change.
       const [rulesResult, displayResult] = await Promise.allSettled([
         rulesChanged ? nt.storage.set(ruleKey, draft) : undefined,
@@ -126,10 +148,41 @@ async function save() {
     }
     if (finishing) await nt.ui.close();
   } catch {
-    failure = 'close';
+    failure = differentRules(current, saved) || displayChanged() || noticePending ? 'save' : 'close';
     finishing = false;
     update();
-  } finally { saving = false; }
+  } finally {
+    saving = false;
+    void syncExternal();
+  }
+}
+
+async function syncExternal() {
+  if (!current || saving) { syncPending = true; return; }
+  syncPending = false;
+  const request = ++syncRevision;
+  try {
+    const [rawRules, rawOptions] = await Promise.all([nt.storage.get(ruleKey), nt.device.storage.get(optionsKey)]);
+    if (request !== syncRevision || saving) return;
+    const nextRules = readRules(rawRules);
+    const nextOptions = readOptions(rawOptions);
+    let changed = false;
+    if (differentRules(nextRules, saved)) {
+      if (differentRules(current, saved) && differentRules(current, nextRules)) {
+        clearTimeout(timer);
+        failure = 'conflict';
+      }
+      current = saved = nextRules;
+      changed = true;
+    }
+    if (nextOptions) for (const key of switches) {
+      if (nextOptions[key] === savedPreferences[key]) continue;
+      preferences = {...preferences, [key]:nextOptions[key]};
+      savedPreferences = {...savedPreferences, [key]:nextOptions[key]};
+      changed = true;
+    }
+    if (changed) update();
+  } catch { /* Keep the current draft; the next host event retries. */ }
 }
 
 async function load() {
@@ -139,6 +192,7 @@ async function load() {
     const {grid, compact, starOnly, done} = readOptions(options) ?? {grid:true, compact:false, starOnly:false, done:false};
     preferences = savedPreferences = {grid, compact, starOnly, done};
     draw();
+    if (syncPending) void syncExternal();
   } catch (error) {
     root.innerHTML = `<p role="alert">${problem(error)}</p><nt-button variant="tonal" id="retry">${tr('重新加载','Retry')}</nt-button>`;
   }
@@ -195,5 +249,12 @@ nt.on('context', () => {
   if (current && (language !== nt.context.language || place !== nt.context.place)) draw();
   language = nt.context.language;
   place = nt.context.place;
+  void syncExternal();
 });
+nt.on('data', () => void syncExternal());
+if (changes) changes.onmessage = e => { if (e.data === 'changed') void syncExternal(); };
+const resumeSettings = () => void syncExternal();
+window.addEventListener('focus', resumeSettings);
+window.addEventListener('pageshow', resumeSettings);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) resumeSettings(); });
 void load();

@@ -84,6 +84,7 @@ function mock() {
         const result=window.dialogResult??null;window.dialogResult=null;return result},pickDate:async()=>date(1),pickTime:async()=>'19:15',pickFolder:async()=>'f2'},
   };
   if(location.pathname.endsWith('/background.html')) nt.context.place='background';
+  if(location.pathname.endsWith('/add.html')) memory.set('rules',nt.context.args.rules);
   if(location.pathname.endsWith('/inbox.html')) nt.context.args={range:'all',folder:'',sort:'due',starOnly:false,done:true,compact:false,grid:true,target:'t13'};
   if(location.pathname.endsWith('/assign.html')) nt.context.args={id:'t13'};
   document.addEventListener('DOMContentLoaded',()=>{
@@ -246,7 +247,8 @@ async function checkDisplayLatency(){
     await evaluate(`window.notifications=[];window.settingsRoot=settingsFrame.contentDocument;
       window.sendChange=nt.storage.set;nt.storage.set=async(k,v)=>{
         if(window.rejectNotice)throw {code:'too_fast'};
-        notifications.push([k,v]);return sendChange(k,v)};
+        notifications.push([k,v]);await sendChange(k,v);
+        if(!window.delayNotice)settingsFrame.contentWindow.fire('data')};
       window.pressSwitch=key=>settingsRoot.querySelector('#option-'+key).shadowRoot.querySelector('button').click();
       const tasks=nt.data;let resume;const barrier=new Promise(r=>{resume=r});window.resumeTasks=resume;
       nt.data=async()=>{await barrier;return tasks()}`);
@@ -264,6 +266,16 @@ async function checkDisplayLatency(){
     assert.equal(signals.length,cases.length*2);
     assert.ok(signals.every(([key,value])=>key==='board-display-revision' && typeof value==='string'));
     assert.equal(new Set(signals.map(([,v])=>v)).size,signals.length);
+    // Reverse direction: a board action must reach the already mounted form.
+    await evaluate(`pressSwitch('starOnly')`);await settle();await click('.clear-star');
+    assert.ok(await evaluate(`!settingsRoot.querySelector('#option-starOnly[checked]') && !local.get('board-filters').starOnly`));
+    // Even if this frame has not heard the notice yet, editing a different
+    // switch must not put its old Starred only value back into storage.
+    await evaluate(`pressSwitch('starOnly');window.delayNotice=true`);await settle();await click('.clear-star');
+    assert.ok(await evaluate(`!!settingsRoot.querySelector('#option-starOnly[checked]')`));
+    await evaluate(`pressSwitch('done')`);await settle();
+    assert.ok(await evaluate(`!local.get('board-filters').starOnly && !settingsRoot.querySelector('#option-starOnly[checked]') && !document.querySelector('.clear-star')`));
+    await evaluate(`window.delayNotice=false;pressSwitch('done')`);await settle();
     await evaluate(`window.rejectNotice=true;pressSwitch('compact')`);await settle();
     assert.ok(await evaluate(`local.get('board-filters').compact && !!settingsRoot.querySelector('#retry-save')`));
     await evaluate(`window.rejectNotice=false;
@@ -287,13 +299,86 @@ async function checkDisplaySettings(){
   const {grid,...legacy}=stored;
   const {identifier}=await call('Page.addScriptToEvaluateOnNewDocument',{source:`local.set('board-filters',${JSON.stringify({...legacy,folder:'f1',sort:'star',range:'today'})})`});
   await load('index','#app.tiled.compact .clear-star');await call('Page.removeScriptToEvaluateOnNewDocument',{identifier});
-  assert.ok(await evaluate(`!document.querySelector('.clear-folder,.tune,[data-act=options]') && document.querySelector('.ranges').getAttribute('value')==='all'`));
-  await click('.clear-star');await selectRange('week');await evaluate(`log.choose.push('f1','new')`);
+  assert.ok(await evaluate(`!!document.querySelector('.clear-folder') && !!document.querySelector('.clear-star')
+    && document.querySelector('.ranges').getAttribute('value')==='today'
+    && document.querySelector('[data-act=sort]').title.includes('标星优先')`));
+  await click('.clear-star');await click('.clear-folder');await selectRange('week');await evaluate(`log.choose.push('f1','new')`);
   await click('.top [data-act=folder]');await click('.top [data-act=sort]');
-  await evaluate(`local.set('board-filters',${JSON.stringify(stored)});window.dispatchEvent(new Event('focus'))`);await settle();
+  const chosen = await evaluate(`local.get('board-filters')`);
+  assert.deepEqual(chosen,{...stored,grid:true,starOnly:false,range:'week',folder:'f1',sort:'new'});
+  assert.deepEqual(await evaluate(`log.writes`),['board-display-revision']);
+  await evaluate(`local.get('board-filters').grid=false;window.dispatchEvent(new Event('focus'))`);await settle();
   assert.ok(await evaluate(`document.querySelector('.tiles') && document.querySelector('.clear-folder span').textContent==='设计项目' && document.querySelector('[data-act=sort]').title.includes('添加时间') && document.querySelector('.ranges').getAttribute('value')==='week'`));
-  await click('.tray-btn');assert.deepEqual(await evaluate('log.dialogs.at(-1)'),['inbox',{title:'待分配',args:{...stored,folder:'f1',sort:'new',range:'week',target:''}}]);
+  await click('.tray-btn');assert.deepEqual(await evaluate('log.dialogs.at(-1)'),['inbox',{title:'待分配',args:{...chosen,grid:false,target:''}}]);
   assert.ok(await evaluate(`!document.querySelector('.tray,.tray-scrim') && document.activeElement.matches('.tray-btn')`));
+
+  // Top filters are device-local board state: selecting them survives leaving
+  // the page, and changing a settings switch must not restore old defaults.
+  const reloadWithDevice = async (name, selector) => {
+    const values = await evaluate('[...local]');
+    const {identifier} = await call('Page.addScriptToEvaluateOnNewDocument',{source:`for(const [k,v] of ${JSON.stringify(values)})local.set(k,v)`});
+    try { await load(name,selector,'?remembered-filters'); }
+    finally { await call('Page.removeScriptToEvaluateOnNewDocument',{identifier}); }
+  };
+  await reloadWithDevice('settings','#option-compact');
+  await click('[data-option=compact]');
+  assert.deepEqual(await evaluate(`local.get('board-filters')`),{...chosen,grid:false,compact:false});
+  await reloadWithDevice('index','.panel');
+  assert.ok(await evaluate(`document.querySelector('.ranges').getAttribute('value')==='week'
+    && document.querySelector('[data-act=folder]').title.includes('设计项目')
+    && document.querySelector('[data-act=sort]').title.includes('添加时间')`));
+  await evaluate(`fixture.folders=fixture.folders.filter(f=>f.id!=='f1');fire('data')`);await settle();
+  await evaluate(`window.dispatchEvent(new Event('focus'))`);await settle();
+  assert.ok(await evaluate(`!document.querySelector('.clear-folder') && document.querySelector('.ranges').getAttribute('value')==='week'`));
+  await evaluate(`log.choose.push('root')`);await click('[data-act=folder]');await click('.clear-folder');
+  await selectRange('all');
+  assert.deepEqual(await evaluate(`local.get('board-filters')`),{...chosen,grid:false,compact:false,range:'all',folder:''});
+  assert.deepEqual(await evaluate('log.writes'),[]);
+}
+async function checkRefreshRegressions(){
+  // An open settings page follows a remote rule change and refuses to put a
+  // stale draft back over the newer value.
+  await size(390,700);await load('settings','#urgent-days','?refresh-rules');
+  await evaluate(`memory.set('rules',{days:5,undatedInbox:false});fire('data')`);await settle();
+  assert.equal(await evaluate(`document.querySelector('#urgent-days').getAttribute('value')`),'5');
+  await evaluate(`document.querySelector('#urgent-days').shadowRoot.querySelector('[data-step="1"]').click();memory.set('rules',{days:2,undatedInbox:true});fire('data')`);await settle();
+  assert.equal(await evaluate(`document.querySelector('#urgent-days').getAttribute('value')`),'2');
+  assert.match(await evaluate(`document.querySelector('#notice').textContent`),/其他页面更新|changed elsewhere/);
+  assert.equal(await evaluate(`memory.get('rules').days`),2);
+  // Save before any notification: check the remote baseline again, and don't close.
+  await evaluate(`memory.set('rules',{days:12,undatedInbox:false});${native('#urgent-days','[data-step="1"]')}.click();${native('#finish','button')}.click()`);await settle();
+  assert.deepEqual(await evaluate(`[document.querySelector('#urgent-days').getAttribute('value'),memory.get('rules'),log.writes,log.close]`),['12',{days:12,undatedInbox:false},[],[]]);
+  await clickNative('#urgent-days','[data-step="1"]');await click('#finish');
+  assert.deepEqual(await evaluate(`memory.get('rules')`),{days:13,undatedInbox:false});
+
+  // The add preview reads the current rules instead of keeping the opener's
+  // stale snapshot for the life of the dialog.
+  const {identifier}=await call('Page.addScriptToEvaluateOnNewDocument',{source:`memory.set('rules',{days:1,undatedInbox:true});Object.assign(nt.context.args,{q:-1,folder:null,date:'',starred:false})`});
+  await load('add','#task-title','?refresh-add');await call('Page.removeScriptToEvaluateOnNewDocument',{identifier});
+  assert.match(await evaluate(`document.querySelector('[data-testid=quadrant-value]').textContent`),/待分配/);
+  await evaluate(`window.draftTitle=document.querySelector('#task-title');draftTitle.focus();draftTitle.value='输入中';draftTitle.dispatchEvent(new Event('input'));draftTitle.setSelectionRange(1,2);
+    memory.set('rules',{days:1,undatedInbox:false});fire('data')`);await settle();
+  assert.match(await evaluate(`document.querySelector('[data-testid=quadrant-value]').textContent`),/暂时搁置/);
+  assert.deepEqual(await evaluate(`[document.activeElement===draftTitle,draftTitle.value,draftTitle.selectionStart,draftTitle.selectionEnd]`),[true,'输入中',1,2]);
+  await click('[data-testid=quadrant-2]');await evaluate(`memory.delete('rules');fire('data')`);await settle();
+  assert.equal(await evaluate(`document.querySelector('.placement').textContent`),'手动固定');
+  await click('[data-testid=quadrant-auto]');assert.match(await evaluate(`document.querySelector('.placement').textContent`),/待分配/);
+
+  // The embedded Inbox picker also follows title, pin and rule changes while
+  // it is open, without requiring the user to close and reopen it.
+  await load('inbox','.tray .row','?refresh-inbox');await click('[data-id=t13] .move');
+  assert.equal(await evaluate(`document.querySelector('#assign-task').textContent`),'给阳台的绿植换盆');
+  await evaluate(`fixture.tasks[13].title='更新后的标题';memory.set('rules',{days:1,undatedInbox:false});fire('data')`);await settle();
+  assert.equal(await evaluate(`document.querySelector('#assign-task').textContent`),'更新后的标题');
+  assert.equal(await evaluate(`document.querySelector('#assign [aria-current=true] small').textContent`),'暂时搁置');
+  await evaluate(`memory.set('q:t13',4);fire('data')`);await settle();
+  assert.equal(await evaluate(`document.querySelector('#assign [aria-current=true]').dataset.q`),'4');
+  await evaluate(`memory.delete('q:t13');fire('data')`);await settle();
+  await click('#assign button[data-q="1"]');assert.equal(await evaluate(`memory.get('q:t13')`),1);
+  await evaluate(`memory.set('q:t14',4);fire('data')`);await settle();await click('[data-id=t14] .move');
+  await evaluate(`fixture.tasks.pop();fire('data')`);await settle();
+  assert.ok(await evaluate(`document.querySelector('#assign').hidden && !document.querySelector('#app').hidden && !window.back`));
+  console.log('PASS: local filters across pages, settings conflicts, live add preview and Inbox assignment');
 }
 async function keyboard(selector,key) {
   await evaluate(`(() => {
@@ -685,6 +770,7 @@ async function verify(){
   await checkPhoneGrid({size,load,click,evaluate,settle,screenshot,toggleOption,selectRange,call});
   if(process.env.NT_TEST_PHONE_GRID_ONLY==='1') { assert.deepEqual(errors,[]);return; }
   await checkDisplaySettings();
+  await checkRefreshRegressions();
   // Exercise the original single-list layout and desktop transitions with the switch off.
   await call('Page.addScriptToEvaluateOnNewDocument',{source:`if(location.pathname.endsWith('/index.html')) local.set('board-filters',{range:'all',folder:'',sort:'due',starOnly:false,done:false,compact:false,grid:false})`});
   await checkAddLayout({addHtml:readFileSync(process.env.NT_TEST_ADD_SOURCE??path.join(root,'dist/plugin/add.html'),'utf8'),size,loadHost,evaluate,settle});

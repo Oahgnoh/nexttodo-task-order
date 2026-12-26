@@ -95,7 +95,9 @@ export async function checkCard({plugin,root,size,load,evaluate,click,settle,scr
   await evaluate(`fire('card.refresh')`);assert.equal(await evaluate('cardWrites'),1);
   await evaluate(`fixture.tasks[0].title='已修改标题';fire('task.updated');fire('changed')`);
   assert.ok(await evaluate(`cardWrites===2 && published.card.html.includes('已修改标题')`));
-  await evaluate(`memory.set('q:t0',3);memory.set('rules',{days:1,undatedInbox:false});fire('card.refresh')`);
+  await evaluate(`memory.set('q:t0',3);fire('data')`);
+  assert.deepEqual((await check(376,0,2)).counts,['2','3','2','3']);
+  await evaluate(`memory.set('rules',{days:1,undatedInbox:false});fire('card.refresh')`);
   assert.deepEqual((await check(376,0,2)).counts,['2','3','2','5']);
 
   await evaluate(`{
@@ -136,7 +138,14 @@ export async function checkCard({plugin,root,size,load,evaluate,click,settle,scr
   assert.equal(await evaluate('published'),null);
 
   // Changes made by this plugin do not generate a native task.* event.
-  await load('index','.panel','?local-card');await click('[data-id=t0] .complete');
+  await load('index','.panel','?local-card');
+  // Hosts that only send data to the foreground must also refresh the card
+  // when an existing pin changes value or disappears, without a task event.
+  await evaluate(`memory.set('q:t2',4);fire('data')`);await settle();
+  assert.match(await evaluate('published.card.text'),/待分配 3/);
+  await evaluate(`memory.delete('q:t2');fire('data')`);await settle();
+  assert.match(await evaluate('published.card.text'),/待分配 2/);
+  await click('[data-id=t0] .complete');
   assert.ok(await evaluate(`published.card.text.includes('今日完成 4') && !published.card.html.includes('提交首页改版设计稿')`));
   await load('settings','#urgent-days','?rule-card');
   await evaluate(`nt.context.place='settings';fire('context');document.querySelector('#undated-placement').shadowRoot.querySelector('[data-value=later]').click()`);

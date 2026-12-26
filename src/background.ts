@@ -1,9 +1,9 @@
 import { refreshCard } from './card';
 
-// `data` is foreground-only. The card writer coalesces overlapping events;
-// short background timers can be throttled by the host.
+// Foreground boards also relay pin changes: not every host sends `data` to
+// background frames. The card writer already coalesces overlapping reads.
 const update = () => refreshCard();
-for (const event of ['task.created', 'task.updated', 'task.completed', 'task.deleted', 'changed', 'context'] as const) {
+for (const event of ['task.created', 'task.updated', 'task.completed', 'task.deleted', 'changed', 'context', 'data'] as const) {
   nt.on(event, update);
 }
 // Android can start the background just for this event. Return the write

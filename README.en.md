@@ -23,7 +23,7 @@ When plans change, drag a task on desktop or tap a quadrant on your phone to adj
 
 ## Settings
 
-In NextTodo → Settings → Plugins → Task Order (Quadrants), use Board display to change Show all quadrants, Compact rows, Starred only and Show tasks finished today. These switches are saved on this device and do not change the current folder, date range or sort.
+In NextTodo → Settings → Plugins → Task Order (Quadrants), use Board display to change Show all quadrants, Compact rows, Starred only and Show tasks finished today. These switches and the folder, date-range and sort choices at the top of the board are saved on this device only; changing a switch does not reset the top filters.
 
 Open Settings → Plugins → Task Order (Quadrants) to edit Classification rules. The urgent window includes today (1–30 days) and all overdue tasks. Unstarred, undated tasks can go to the Inbox or Later. Neither option changes manual placements.
 
