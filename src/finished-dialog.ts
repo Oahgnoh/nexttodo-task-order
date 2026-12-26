@@ -34,16 +34,15 @@ function paint(board: Awaited<ReturnType<typeof readBoard>>) {
     board.data, board.pinned, { ...filter, ...board.rules }, localDay(),
   );
   const names = quadrantNames();
-  const summary = allTotal ? `${tr('全部进度', 'Overall')} ${todayCount}/${allTotal}` : '';
+  const summary = allTotal ? `<strong>${tr('全部进度', 'Overall')} ${todayCount}/${allTotal}</strong>` : '';
   const scope = hasFilters(filter)
-    ? `${tr('当前筛选', 'Filtered')} ${total ? `${completed}/${total}` : tr('无事项', 'No tasks')}`
+    ? `<small>${tr('当前筛选', 'Filtered')} ${total ? `${completed}/${total}` : tr('无事项', 'No tasks')}</small>`
     : '';
   const list = finished.map((items, q) => !items.length ? '' : `<section class="finished-section" data-q="${q}">
       <h2>${icon(quadrantIcons[q])}<span>${names[q]}</span><small>${items.length}</small></h2>
       ${items.map(t => `<button class="finished-task" type="button" data-id="${esc(t.id)}">${icon('check')}<bdi>${esc(t.title)}</bdi></button>`).join('')}
     </section>`).join('');
-  root.innerHTML = `<p class="finished-summary"><strong>${tr('今日已完成', 'Done today')} · ${todayCount}</strong>
-    <small>${[summary, scope].filter(Boolean).join('　·　')}</small></p>
+  root.innerHTML = `${summary || scope ? `<p class="finished-summary">${summary} ${scope}</p>` : ''}
     <div class="finished-list">${list || `<p class="finished-empty">${tr('今天还没有已完成的事项', 'No tasks completed today')}</p>`}</div>`;
   if (focused) root.querySelector<HTMLElement>(`[data-id="${CSS.escape(focused)}"]`)?.focus({preventScroll:true});
 }

@@ -76,7 +76,7 @@ export async function checkAppearance({size,load,click,evaluate,settle,screensho
   assert.ok(picker.fits && picker.radius>=24 && !picker.bottomRadius);
   for (const dark of [true,false]) {
     await theme(dark);
-    await contrast('#assign-label,#assign-task,#assign-current,#assign-current b,#assign .quadrant-copy > *');
+    await contrast('#assign-label,#assign-task,#assign .quadrant-copy > *');
     assert.ok(await evaluate(`(() => { const r=s=>document.querySelector(s).getBoundingClientRect(), b=r('#assign .close'), i=r('#assign .close svg');
       return Math.abs(b.x+b.width/2-i.x-i.width/2)<1 && Math.abs(b.y+b.height/2-i.y-i.height/2)<1;
     })()`));
@@ -129,6 +129,7 @@ export async function checkAppearance({size,load,click,evaluate,settle,screensho
       await theme(dark);
       if(page==='add') {
         assert.equal((await surface(layer)).alpha,255);
+        await click('[data-testid=quadrant-auto]');
         await contrast('.add-shell .quadrant-copy > *,.placement,.selection-label,.row-action bdi');
       } else {
         assert.equal((await surface(layer)).alpha,0);

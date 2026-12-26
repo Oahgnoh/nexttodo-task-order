@@ -44,9 +44,10 @@ let timeRequest = 0;
 let rules = readRules(null);
 
 function destination() {
-  const q = state.q === -1 ? assign({starred:state.starred, due:state.date ? {date:state.date} : null},
-    localDay(), rules.days, rules.undatedInbox) : state.q;
-  return `<span>${state.q === -1 ? t('自动','Auto') : t('固定','Pinned')} · </span><span class="selection-label" data-q="${q}">${quadrantNames()[q]}</span>`;
+  if (state.q !== -1) return t('手动固定','Pinned');
+  const q = assign({starred:state.starred, due:state.date ? {date:state.date} : null},
+    localDay(), rules.days, rules.undatedInbox);
+  return `<span>${t('自动','Auto')} · </span><span class="selection-label" data-q="${q}">${quadrantNames()[q]}</span>`;
 }
 
 function normalizeQ(value: unknown): number {

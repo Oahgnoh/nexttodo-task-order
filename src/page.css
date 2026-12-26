@@ -13,7 +13,7 @@
 }
 #app button:focus-visible, #feedback button:focus-visible {outline:2px solid var(--nt-primary); outline-offset:-2px; z-index:1}
 #app button {touch-action:manipulation; scroll-margin-block:10px 84px}
-#app button:active:where(:not(.progress,.primary)) {background:var(--nt-press)}
+#app button:active:where(:not(.progress)) {background:var(--nt-press)}
 #app[aria-busy=true] button,#app [aria-busy=true] {cursor:progress}
 #app .row[aria-busy=true] .circle {border-color:var(--nt-primary); background:var(--nt-primary-container)}
 #app svg {display:block; flex:none}
@@ -30,8 +30,11 @@
 .controls button {white-space:nowrap}
 .ranges {flex:none; min-inline-size:312px}
 .tools {color:var(--muted)}
+.folder-filter {display:flex; align-items:center; min-width:0; border-radius:var(--small)}
 #app .tools button:not([data-act=folder]), #app header button {width:44px; padding:0; flex:none}
 #app .tools [data-act=folder] {max-width:clamp(115px,15vw,220px); min-width:44px}
+#app .folder-filter.selected [data-act=folder] {padding-right:0}
+.folder-filter [data-act=clear-folder] .io {width:16px; height:16px}
 .tools [data-act=folder] span, .task-title .text,.meta span span {overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0}
 .tools [data-act=folder] .io:last-child {width:14px}
 #app .progress {color:var(--muted); padding:0 7px; gap:7px}
@@ -42,18 +45,13 @@
 .tray-btn[aria-expanded=true] .tray-arrow {transform:rotate(180deg)}
 .badge {flex:none; font-size:.85em; font-weight:500; color:var(--muted); line-height:1.4}
 .tray-btn .badge {color:inherit}
-#app .primary {color:var(--nt-on-primary); background:var(--nt-primary); padding:0 16px; font-weight:600}
-.primary .io {width:21px; height:21px; stroke-width:2}
-#app :is(.progress,.tools button):is([aria-pressed=true],.selected),#app .chip {
+#app .tools > :is([aria-pressed=true],.selected),#app .chip {
   color:var(--on-selected); background:var(--selected);
 }
 .chips {display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin:-2px 0 10px}
 #app .chip {font-size:.85em; max-width:100%; min-height:40px; padding-inline:12px 8px}
 .chip span {overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
 .chip .io {width:16px; height:16px}
-@media (min-width:1031px) {
-  .wide .clear-folder,.wide .chips:not(:has(.clear-star)) {display:none}
-}
 
 /* The quadrant, not the individual task, is the card. */
 .board {display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:clamp(10px,calc(2 * var(--nt-space,8px)),20px)}
@@ -138,13 +136,12 @@
 .compact .details {display:flex; flex-wrap:wrap; max-width:100%; gap:2px 8px; color:var(--muted); font-size:.8em; overflow-wrap:anywhere}
 .compact .date {min-width:0}
 .tray {margin-bottom:16px}
-#app .tray header {min-height:54px; gap:10px}
-.tray header strong {color:var(--ink); flex:none; font-weight:600}
-.tray .hint {margin-right:auto; min-width:0}
+#app .tray header {min-height:52px; padding:2px 0; gap:4px}
+.tray .hint {margin:0 auto 0 8px; min-width:0}
+.tray:not(:has(.stack)) {padding-bottom:0}
 .wide .tray .stack {display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); column-gap:18px}
 .wide .tray .row:nth-child(2):before,.wide .tray .done-heading+.row+.row:before {display:none}
-.tray .empty,.tray .more {grid-column:1/-1}
-#app .tray .empty {min-height:56px; flex-direction:row}
+.tray .more {grid-column:1/-1}
 .dragging {opacity:.4}
 #app .drop-target {box-shadow:inset 0 0 0 2px var(--tone,var(--nt-primary)); background:color-mix(in srgb,var(--tone,var(--nt-primary)) 10%,var(--paper))}
 #feedback:not([hidden]) {position:fixed; z-index:5; bottom:calc(12px + env(safe-area-inset-bottom)); left:50%; transform:translateX(-50%); width:max-content; max-width:min(94vw,36em); display:flex; align-items:center; gap:12px; color:var(--nt-on-inverse-surface); background:linear-gradient(var(--nt-inverse-surface),var(--nt-inverse-surface)) var(--nt-text); overflow:clip; border-radius:var(--small); padding:4px 6px 4px 16px; box-shadow:var(--nt-card-edge); font-size:.91em}
@@ -175,8 +172,6 @@ html:has(dialog[open]) {overflow:hidden}
 #assign header div {flex:1; min-width:0; padding-top:3px}
 #assign-label {display:block; font-size:.82em; font-weight:500; color:var(--muted); margin-bottom:4px}
 #assign-task {display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; overflow-wrap:anywhere; font-size:1.07em; font-weight:600; line-height:1.4}
-#assign-current {display:block; margin-top:5px; font-size:.85em; line-height:1.4; color:var(--muted); overflow-wrap:anywhere}
-#assign-current b {color:var(--accent); font-weight:600}
 #assign button {margin:0; border:0; font:inherit; white-space:normal; color:inherit; cursor:pointer; touch-action:manipulation; -webkit-tap-highlight-color:transparent}
 #assign button:focus-visible {outline:2px solid var(--nt-primary); outline-offset:2px}
 #assign .close {display:grid; flex:none; place-items:center; width:44px; height:44px; padding:0; margin-right:-4px; border-radius:50%; background:none; color:var(--muted); box-shadow:none}
@@ -187,8 +182,6 @@ html:has(dialog[open]) {overflow:hidden}
 .narrow .controls {display:grid; grid-template-columns:minmax(0,1fr); gap:4px; padding:2px 0 4px; container:actions / inline-size}
 .narrow .top {gap:6px}
 #app.narrow .progress {padding:0; margin-right:auto; gap:6px}
-#app.narrow .primary {width:44px; flex:none; padding:0; border-radius:50%}
-.narrow .primary span {display:none}
 .narrow .toolbar {gap:6px}
 .narrow .ranges {flex:1; min-inline-size:0}
 .narrow .tools {flex:none}
@@ -217,7 +210,9 @@ html:has(dialog[open]) {overflow:hidden}
 #app .tile[aria-pressed=true] {background:var(--tint); box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--tone) 32%,transparent)}
 .tile[aria-pressed=true] :is(.title,.badge) {color:var(--accent); font-weight:650}
 .narrow .panel {padding:2px 3px}
-#app .mobile-add {align-self:flex-start; min-height:48px; color:var(--nt-primary); font-size:.94em; padding:0 12px; gap:17px}
+#app .inline-add {align-self:flex-start; width:auto; min-height:48px; margin-right:auto; color:var(--nt-primary); font-size:.94em; padding:0 12px; gap:17px}
+#app .inline-add .io {width:20px; height:20px}
+.inline-add + .stack {border-top:1px solid var(--rule)}
 @media (min-height:520px) {
   .tiles {position:sticky; top:0; z-index:3}
   .narrow .tiles.stuck {--pad:3px; grid-template-columns:repeat(4,minmax(0,1fr)); gap:3px; background:linear-gradient(var(--paper),var(--paper)) var(--backing); -webkit-backdrop-filter:none; backdrop-filter:none}
@@ -248,10 +243,9 @@ html:has(dialog[open]) {overflow:hidden}
 }
 
 @media (hover:hover) {
-  #app :is(.tools,header) button:hover,#app :is(.progress,.more,.empty,.mobile-add,.move):hover,.row:not(.dragging):hover {background:var(--nt-press)}
+  #app :is(.tools,header) button:hover,#app :is(.progress,.more,.empty,.inline-add,.move):hover,.row:not(.dragging):hover {background:var(--nt-press)}
   #app :is(.tools,header) button:hover,#app .move:hover {color:var(--ink)}
   #app .tile[aria-pressed=false]:hover {background:var(--nt-press)}
-  #app .primary:hover {background:color-mix(in srgb,var(--nt-primary) 90%,var(--nt-on-primary))}
   .row:not(.done) .complete:hover .circle {color:var(--accent); border-color:var(--accent); background:var(--tint)}
 }
 @media (prefers-reduced-motion:no-preference) {
@@ -262,15 +256,14 @@ html:has(dialog[open]) {overflow:hidden}
 @media (max-width:1030px) {
   .wide .controls {font-size:.85em; gap:8px}
   .wide .toolbar,.wide .top {gap:7px}
-  #app.wide .primary {padding-inline:11px}
-  #app.wide .tools [data-act=folder] {width:44px; padding:0}
-  #app.wide .tools [data-act=folder] :is(span,.io:last-child) {display:none}
+  #app.wide .folder-filter:not(.selected) button {width:44px; padding:0}
+  #app .folder-filter:not(.selected) :is(span,.io:last-child) {display:none}
+  #app.wide .folder-filter.selected [data-act=folder] {max-width:clamp(74px,calc(100vw - 720px),142px)}
   .wide .panel {--inset:6px}
   .wide .copy {margin-left:8px}
 }
 @media (max-width:880px) {
-  .wide .progress-label,.wide .primary span {display:none}
-  #app.wide .primary {width:44px; padding:0}
+  .wide .progress-label,#app .folder-filter.selected [data-act=folder] .io {display:none}
   .wide .row {min-height:58px}
 }
 @media (max-width:370px) {

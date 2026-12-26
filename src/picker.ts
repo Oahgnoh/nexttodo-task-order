@@ -32,7 +32,7 @@ export function createPicker(onPick: (id: string, q: Q | undefined) => void) {
     const mode = pinned === undefined ? tr('当前：自动分类', 'Current: Automatic') : tr('当前：已固定', 'Current: Pinned');
     const html = `<section>
       <header><div><span id="assign-label">${label}</span><strong id="assign-task" dir="auto">${esc(task.title)}</strong>
-        <span id="assign-current">${mode} · <b data-q="${position}">${quadrantNames()[position]}</b></span></div>
+        <span id="assign-current" hidden>${mode} · ${quadrantNames()[position]}</span></div>
          <button class="close" aria-label="${tr('取消', 'Cancel')}">${icon('close')}</button></header>
        ${placementGrid(pinned ?? -1, auto)}
      </section>`;

@@ -7,7 +7,8 @@ export function placementGrid(selected: number, automatic?: Q) {
   const moving = automatic !== undefined;
   const names = quadrantNames();
   const autoName = moving && selected !== -1 ? tr('恢复自动分类', 'Restore automatic') : tr('自动分类', 'Automatic');
-  const hints = [...quadrantHints(), moving && selected === 4 ? tr('已固定', 'Pinned') : tr('固定在待分配', 'Pin to Inbox')];
+  const hints = [...quadrantHints(), tr('固定在待分配', 'Pin to Inbox')];
+  if (moving && selected !== -1) hints[selected] = tr('已固定', 'Pinned');
   // When automatic is checked, choosing the same destination still creates a pin.
   if (moving && selected === -1) hints[automatic] = tr('选择后固定在此', 'Pin here');
   const card = (q: Q | -1) => {

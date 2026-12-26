@@ -44,6 +44,7 @@ function focusTarget() {
   }
   if (panel) return `[data-q="${panel.dataset.q}"]:is(.panel,.tray) ${control}`;
   if (q) return `.tile[data-q="${q}"]`;
+  if (act === 'clear-folder' && !view.filter.folder) return '.controls [data-act=folder],.controls [data-act=options]';
   return `.controls ${control},.chips ${control}`;
 }
 
@@ -311,10 +312,10 @@ async function complete(t: Item) {
   });
 }
 
-async function add(q: Q | undefined) {
+async function add(q: Q) {
   const { folder, range, starOnly } = view.filter;
   const result = await nt.ui.dialog('add', { title: addLabel(), args: {
-    q: q ?? (view.inbox ? 4 : view.narrow ? view.active : view.focus ?? -1), folder: folder && folder !== 'root' ? folder : null,
+    q, folder: folder && folder !== 'root' ? folder : null,
     date: range === 'today' || range === 'week' ? localDay() : '', starred: starOnly, rules:board?.rules ?? null,
   } });
   if (!result || typeof result !== 'object' || Array.isArray(result)) return;
@@ -396,7 +397,7 @@ async function click(b: HTMLElement) {
       }
       return;
     }
-    case 'add': return add(q);
+    case 'add': return q === undefined ? undefined : add(q);
     case 'options': case 'folder': case 'sort': return menu(b, act);
   }
   draw();
