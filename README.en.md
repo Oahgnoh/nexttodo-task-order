@@ -20,7 +20,7 @@ Read access builds the view. Write access is used to add, complete or reopen tas
 
 ## Settings
 
-Open Filters and settings → Classification rules or use the plugin settings. The urgent window includes today (1–30 days) and all overdue tasks. Unstarred, undated tasks can go to the Inbox or Later. Neither option changes manual placements.
+Open Settings → Plugins → Task Order (Quadrants) to edit Classification rules. The urgent window includes today (1–30 days) and all overdue tasks. Unstarred, undated tasks can go to the Inbox or Later. Neither option changes manual placements.
 
 If you have Priority Quadrants 0.1.0, keep it installed for now. NextTodo may treat Task Order as a separate plugin. Check your rules and pinned tasks and reapply them if needed. The rename does not alter your tasks.
 

@@ -10,6 +10,7 @@ const source = fs.readFileSync(path.join(root, "src", "add.ts"), "utf8");
 const choices = fs.readFileSync(path.join(root, "src", "choices.ts"), "utf8");
 const shared = fs.readFileSync(path.join(root, "src", "shared.ts"), "utf8");
 const css = fs.readFileSync(path.join(root, "src", "add.css"), "utf8");
+const dialogCss = fs.readFileSync(path.join(root, "src", "dialog-options.css"), "utf8");
 
 const selectors = [
   "task-title", "star-toggle",
@@ -101,8 +102,8 @@ test("styles use host theme variables and responsive layout", () => {
   assert.match(css, /var\(--nt-primary/);
   assert.match(css, /var\(--nt-surface/);
   assert.match(css, /var\(--nt-text/);
-  assert.match(css, /@media \(max-width: 430px\)/);
-  assert.match(css, /@media \(min-width: 600px\)/);
+  assert.match(css, /@container details \(max-width:/);
+  assert.match(css, /var\(--dialog-gutter\)/);
   assert.doesNotMatch(css, /#[0-9a-f]{3,8}(?![\w-])/i);
 });
 
@@ -110,7 +111,8 @@ test("the form does not cap reported content height to the iframe viewport", () 
   assert.match(html, /interactive-widget=resizes-content/);
   assert.doesNotMatch(source, /visualViewport/);
   assert.doesNotMatch(css, /\b(?:height|max-height|overflow-y)\s*:\s*(?:100(?:d)?vh|var\(--visible-height)/);
-  assert.match(css, /env\(safe-area-inset-bottom\)/);
+  assert.match(css, /padding-bottom: var\(--dialog-bottom\)/);
+  assert.match(dialogCss, /--dialog-bottom:.*env\(safe-area-inset-bottom\)/);
 });
 
 test("keyboard navigation keeps the selected quadrant visible", () => {

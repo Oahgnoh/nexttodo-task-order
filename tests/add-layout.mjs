@@ -66,9 +66,12 @@ export async function checkAddLayout({ addHtml, size, loadHost, evaluate, settle
     const cancel = await reachable('cancel');
     const save = await reachable('save');
     assert.ok(title.bottom<last.top && last.bottom<=Math.min(cancel.top,save.top), 'fields and actions overlap');
-    assert.equal(await frame('document.querySelector("[data-testid=time-pick]").disabled'), Boolean(empty));
+    assert.equal(await frame('document.querySelector("[data-testid=time-pick]").matches(\'nt-row[aria-disabled=true]:not([clickable])\')'), Boolean(empty));
+    assert.equal(await frame('document.querySelectorAll("nt-card.details nt-row").length'),3);
+    assert.equal(await frame('document.querySelectorAll(".dialog-actions nt-button").length'),2);
+    assert.ok(await frame(`Array.from(document.querySelectorAll('.row-action')).every(row=>row.scrollWidth<=row.clientWidth+1)`));
     const folder = await frame('document.querySelector("[data-testid=folder-value]").textContent');
-    assert.ok(empty ? folder==='Root folder' : folder.includes('LongFolderName'));
+    assert.ok(empty ? folder==='Root' : folder.includes('LongFolderName'));
 
     if (width===928) assert.ok(await evaluate('document.querySelector(".modal-body").scrollTop===0'));
     else assert.ok(await evaluate('document.querySelector(".modal-body").scrollTop>0'));

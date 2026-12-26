@@ -2,7 +2,7 @@ import { chooseFolder, chooseSort, readOptions } from './filter-options';
 import { icon, symbols } from './icons';
 import { localize, problem, tr } from './shared';
 import { paths } from './store';
-import { allFolders, doneLabel, hasFilters, resetLabel, rootName, rulesLabel, sortNames } from './view';
+import { allFolders, doneLabel, hasFilters, resetLabel, rootName, sortNames } from './view';
 import './filters.css';
 
 const root = document.querySelector<HTMLElement>('#filters')!;
@@ -17,15 +17,15 @@ document.body.insertAdjacentHTML('afterbegin', symbols);
 
 const link = (key: string, symbol: string, label: string) => `<nt-row clickable chevron data-option="${key}">
   <span class="link-label">${icon(symbol)}${label}</span>
-  ${key === 'rules' ? '' : '<bdi slot="end"></bdi>'}</nt-row>`;
+  <bdi slot="end"></bdi></nt-row>`;
 const toggle = (key: string, label: string) => `<nt-row data-option="${key}">${label}
   <nt-switch slot="end" aria-label="${label}"></nt-switch></nt-row>`;
 
 function draw() {
-  root.innerHTML = `<nt-card>
-    ${narrow ? link('folder','folder',tr('文件夹','Folder')) + link('sort','sort',tr('排序','Sort')) : ''}
-    ${link('rules','auto',rulesLabel())}
-  </nt-card>
+  root.innerHTML = `${narrow ? `<nt-card>
+    ${link('folder','folder',tr('文件夹','Folder'))}
+    ${link('sort','sort',tr('排序','Sort'))}
+  </nt-card>` : ''}
   <nt-card>
     ${toggle('starOnly',tr('只看标星','Starred only'))}
     ${toggle('done',doneLabel())}
@@ -85,7 +85,7 @@ async function activate(e: Event) {
       folderLabel = draft.folder === 'root' ? rootName({data}) : paths(data).get(draft.folder) || '';
     } else if (key === 'sort') await chooseSort(row, draft);
     else {
-      const result = key === 'reset' ? {...draft, range:'all', folder:'', starOnly:false} : {...draft, rules:key === 'rules'};
+      const result = key === 'reset' ? {...draft, range:'all', folder:'', starOnly:false} : {...draft};
       await nt.ui.close(result);
       return;
     }

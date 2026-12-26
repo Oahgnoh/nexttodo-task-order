@@ -38,10 +38,10 @@ function paint(board: Awaited<ReturnType<typeof readBoard>>) {
   const scope = hasFilters(filter)
     ? `<small>${tr('当前筛选', 'Filtered')} ${total ? `${completed}/${total}` : tr('无事项', 'No tasks')}</small>`
     : '';
-  const list = finished.map((items, q) => !items.length ? '' : `<section class="finished-section" data-q="${q}">
-      <h2>${icon(quadrantIcons[q])}<span>${names[q]}</span><small>${items.length}</small></h2>
+  const list = finished.map((items, q) => !items.length ? '' : `<nt-card class="finished-section" data-q="${q}" role="group" aria-labelledby="finished-${q}">
+      <h2 id="finished-${q}">${icon(quadrantIcons[q])}<span>${names[q]}</span><small class="badge">${items.length}</small></h2>
       ${items.map(t => `<button class="finished-task" type="button" data-id="${esc(t.id)}">${icon('check')}<bdi>${esc(t.title)}</bdi></button>`).join('')}
-    </section>`).join('');
+    </nt-card>`).join('');
   root.innerHTML = `${summary || scope ? `<p class="finished-summary">${summary} ${scope}</p>` : ''}
     <div class="finished-list">${list || `<p class="finished-empty">${tr('今天还没有已完成的事项', 'No tasks completed today')}</p>`}</div>`;
   if (focused) root.querySelector<HTMLElement>(`[data-id="${CSS.escape(focused)}"]`)?.focus({preventScroll:true});
@@ -58,7 +58,7 @@ async function refresh() {
         const board = await readBoard(nt);
         if (!dirty) paint(board);
       } catch (error) {
-        if (!dirty) root.innerHTML = `<p role="alert">${problem(error)}</p><button data-retry>${tr('重新加载', 'Retry')}</button>`;
+        if (!dirty) root.innerHTML = `<p role="alert">${problem(error)}</p><nt-button variant="tonal" data-retry>${tr('重新加载', 'Retry')}</nt-button>`;
       }
     }
   } finally { loading = false; }

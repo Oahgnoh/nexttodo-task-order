@@ -42,9 +42,10 @@ let folderRequest = 0;
 let dateRequest = 0;
 let timeRequest = 0;
 let rules = readRules(null);
+let customRoot = '';
 
 function destination() {
-  if (state.q !== -1) return t('手动固定','Pinned');
+  if (state.q !== -1) return t('手动固定','Pin manually');
   const q = assign({starred:state.starred, due:state.date ? {date:state.date} : null},
     localDay(), rules.days, rules.undatedInbox);
   return `<span>${t('自动','Auto')} · </span><span class="selection-label" data-q="${q}">${quadrantNames()[q]}</span>`;
@@ -65,6 +66,7 @@ function args(): void {
   if (!value || typeof value !== "object" || Array.isArray(value)) return;
   const input = value as Record<string, unknown>;
   rules = readRules(input.rules);
+  customRoot = typeof input.rootName === 'string' ? input.rootName : '';
   state.q = normalizeQ(input.q);
   state.folder = typeof input.folder === "string" && input.folder.length > 0 ? input.folder : null;
   state.date = normalizeDate(input.date);
@@ -76,8 +78,12 @@ function render(focus?: string): void {
   const focused = document.activeElement as HTMLElement | null;
   focus ??= focused?.dataset.testid;
   const caret = focused instanceof HTMLInputElement ? [focused.selectionStart,focused.selectionEnd] : null;
+  const rootName = customRoot || t('根目录', 'Root');
+  const clearFolder = esc(t(`移回${rootName}`, `Move to ${rootName}`));
   const folderName = state.folderPending ? t("正在读取文件夹…", "Loading folder…")
-    : state.folderLabel || (state.folder ? t("已选择文件夹", "Folder selected") : t("根目录", "Root folder"));
+    : state.folderLabel || (state.folder ? t("已选择文件夹", "Folder selected") : rootName);
+  const busy = state.submitting || state.folderPending;
+  const locked = busy || !!state.createdId;
   const dateLabel = state.date || t("未设置", "Not set");
   const timeLabel = state.time || (state.date ? t("未设置", "Not set") : t("请先选择日期", "Choose a date first"));
   const saveLabel = state.submitting ? t("正在添加…", "Adding…")
@@ -97,36 +103,29 @@ function render(focus?: string): void {
         <div class="section-head"><h2 id="quadrant-label">${t("放入象限", "Placement")}</h2><span class="placement" aria-live="polite" data-testid="quadrant-value">${destination()}</span></div>
         ${placementGrid(state.q)}
       </section>
-      <section class="section details" aria-label="${t("事项属性", "Task details")}">
-        <div class="detail-row">
-          <button type="button" class="row-action" data-testid="folder-pick" ${state.folderPending ? "disabled" : ""}>
-            ${icon('folder')}<span>${t("文件夹", "Folder")}</span><bdi data-testid="folder-value" title="${esc(folderName)}">${esc(folderName)}</bdi>${icon('down')}
-          </button>
-          <button type="button" class="clear-action" data-testid="folder-clear" aria-label="${t('移回根目录','Use root folder')}" title="${t('移回根目录','Use root folder')}" ${state.folder ? "" : "hidden disabled"}>${icon('close')}</button>
-        </div>
-        <div class="detail-row">
-          <button type="button" class="row-action" data-testid="date-pick">
-            ${icon('calendar')}<span>${t("截止日期", "Due date")}</span><bdi data-testid="date-value">${esc(dateLabel)}</bdi>${icon('down')}
-          </button>
-          <button type="button" class="clear-action" data-testid="date-clear" aria-label="${t('清除截止日期和时间','Clear due date and time')}" title="${t('清除截止日期和时间','Clear due date and time')}" ${state.date ? "" : "hidden disabled"}>${icon('close')}</button>
-        </div>
-        <div class="detail-row ${state.date ? "" : "is-disabled"}">
-          <button type="button" class="row-action" data-testid="time-pick" ${state.date ? "" : "disabled"}>
-            ${icon('clock')}<span>${t("截止时间", "Due time")}</span><bdi data-testid="time-value">${esc(timeLabel)}</bdi>${icon('down')}
-          </button>
-          <button type="button" class="clear-action" data-testid="time-clear" aria-label="${t('清除截止时间','Clear due time')}" title="${t('清除截止时间','Clear due time')}" ${state.time ? "" : "hidden disabled"}>${icon('close')}</button>
-        </div>
-      </section>
+      <nt-card class="details" aria-label="${t('事项属性','Task details')}" ${locked ? 'inert' : ''}>
+        <nt-row clickable ${state.folder ? '' : 'chevron'} data-testid="folder-pick">
+          <span class="row-action">${icon('folder')}<span>${t('文件夹','Folder')}</span><bdi data-testid="folder-value" title="${esc(folderName)}">${esc(folderName)}</bdi></span>
+          ${state.folder ? `<button slot="end" type="button" class="clear-action" data-testid="folder-clear" aria-label="${clearFolder}" title="${clearFolder}">${icon('close')}</button>` : ''}
+        </nt-row>
+        <nt-row clickable ${state.date ? '' : 'chevron'} data-testid="date-pick">
+          <span class="row-action">${icon('calendar')}<span>${t('截止日期','Due date')}</span><bdi data-testid="date-value">${esc(dateLabel)}</bdi></span>
+          ${state.date ? `<button slot="end" type="button" class="clear-action" data-testid="date-clear" aria-label="${t('清除截止日期和时间','Clear due date and time')}" title="${t('清除截止日期和时间','Clear due date and time')}">${icon('close')}</button>` : ''}
+        </nt-row>
+        <nt-row ${!state.date ? 'aria-disabled="true"' : state.time ? 'clickable' : 'clickable chevron'} data-testid="time-pick">
+          <span class="row-action">${icon('clock')}<span>${t('截止时间','Due time')}</span><bdi data-testid="time-value">${esc(timeLabel)}</bdi></span>
+          ${state.time ? `<button slot="end" type="button" class="clear-action" data-testid="time-clear" aria-label="${t('清除截止时间','Clear due time')}" title="${t('清除截止时间','Clear due time')}">${icon('close')}</button>` : ''}
+        </nt-row>
+      </nt-card>
     </section>
     ${notice('data-testid="error"', error)}
-    <footer class="actions"><button type="button" class="secondary" data-testid="cancel">${t("取消", "Cancel")}</button><button type="button" class="primary" data-testid="save" ${state.submitting || state.folderPending ? "disabled aria-busy=\"true\"" : ""}>${saveLabel}</button></footer>`;
+    <footer class="dialog-actions">
+      <nt-button variant="text" data-testid="cancel" ${locked ? 'disabled' : ''}>${t('取消','Cancel')}</nt-button>
+      <nt-button data-testid="save" ${busy ? 'disabled aria-busy="true"' : ''}>${saveLabel}</nt-button>
+    </footer>`;
   bind();
-  if (state.submitting || state.folderPending) {
+  if (locked) {
     app.querySelectorAll<HTMLInputElement | HTMLButtonElement>('input,button').forEach(el => { el.disabled = true; });
-  } else if (state.createdId) {
-    app.querySelectorAll<HTMLInputElement | HTMLButtonElement>('input,button').forEach(el => {
-      if (el.dataset.testid !== "save") el.disabled = true;
-    });
   }
   if (state.date) {
     const field = app.querySelector<HTMLElement>('[data-testid=date-value]')!;
@@ -140,7 +139,9 @@ function render(focus?: string): void {
   }
   if (focus && !state.submitting && !state.folderPending) {
     const target = app.querySelector<HTMLElement>(`[data-testid="${CSS.escape(focus)}"]`);
-    target?.focus({preventScroll: focus !== 'task-title' || !state.titleError});
+    // Keep the native control in the tab order, including on retry after an error.
+    const control = target?.shadowRoot?.querySelector<HTMLElement>('button, [tabindex="0"]') ?? target;
+    control?.focus({preventScroll: focus !== 'task-title' || !state.titleError});
     if (target instanceof HTMLInputElement && caret) target.setSelectionRange(caret[0],caret[1]);
   }
 }
@@ -344,19 +345,24 @@ function bind(): void {
     star.setAttribute('aria-pressed',String(state.starred));
     document.querySelector('.placement')!.innerHTML = destination();
   });
+  // Clearing a value is independent of opening its parent row's native picker.
+  for (const clear of document.querySelectorAll('.clear-action')) {
+    clear.addEventListener('click', event => event.stopPropagation());
+    clear.addEventListener('keydown', event => event.stopPropagation());
+  }
   document.querySelector<HTMLElement>("[data-testid=folder-pick]")?.addEventListener("click", () => void pickFolder());
   document.querySelector<HTMLElement>("[data-testid=folder-clear]")?.addEventListener("click", () => { if (!state.folder) return; state.folder = null; state.folderLabel = ""; render('folder-pick'); });
   document.querySelector<HTMLElement>("[data-testid=date-pick]")?.addEventListener("click", () => void pickDate());
   document.querySelector<HTMLElement>("[data-testid=date-clear]")?.addEventListener("click", () => {
     ++dateRequest; ++timeRequest; state.date = ""; state.time = ""; render('date-pick');
   });
-  const timeButton = document.querySelector<HTMLElement>("[data-testid=time-pick]");
+  const timeButton = document.querySelector<HTMLElement>("[data-testid=time-pick][clickable]");
   timeButton?.addEventListener("click", () => void pickTime(timeButton));
   document.querySelector<HTMLElement>("[data-testid=time-clear]")?.addEventListener("click", () => {
     ++timeRequest; state.time = ""; render('time-pick');
   });
   document.querySelector<HTMLElement>("[data-testid=save]")?.addEventListener("click", () => void submit());
-  document.querySelector<HTMLElement>("[data-testid=cancel]")?.addEventListener("click", () => void nt.ui.close());
+  document.querySelector<HTMLElement>("[data-testid=cancel]:not([disabled])")?.addEventListener("click", () => void nt.ui.close());
 }
 
 function init(): void {

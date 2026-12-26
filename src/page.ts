@@ -3,7 +3,7 @@ import { localize, navigateChoices, problem, quadrantNames, tr } from './shared'
 import { keyFor, markDone, paths, readBoard, setPin } from './store';
 import { chooseFolder, chooseSort, readOptions } from './filter-options';
 import { openFinished } from './finished';
-import { addLabel, clearDueCache, filtersLabel, paint, rulesLabel, type Board, type View } from './view';
+import { addLabel, clearDueCache, filtersLabel, paint, type Board, type View } from './view';
 import './page.css';
 
 const root = document.querySelector<HTMLElement>('#app')!;
@@ -325,7 +325,7 @@ async function complete(t: Item) {
 async function add(q: Q) {
   const { folder, range, starOnly } = view.filter;
   const result = await nt.ui.dialog('add', { title: addLabel(), args: {
-    q, folder: folder && folder !== 'root' ? folder : null,
+    q, folder: folder && folder !== 'root' ? folder : null, rootName:board?.data.prefs?.root_name || '',
     date: range === 'today' || range === 'week' ? localDay() : '', starred: starOnly, rules:board?.rules ?? null,
   } });
   if (!result || typeof result !== 'object' || Array.isArray(result)) return;
@@ -355,11 +355,6 @@ async function menu(at: HTMLElement, which: string) {
     if (filter.folder && filter.folder !== 'root' && !paths(board.data).has(filter.folder)) filter.folder = '';
     view.filter = filter;
     view.compact = compact;
-    // Only the page can start the next dialog after the filter frame closes.
-    if (result.rules === true) {
-      await nt.ui.dialog('rules', {title:rulesLabel()});
-      return refresh();
-    }
   } else if (which === 'folder') await chooseFolder(at, view.filter, board.data);
   else if (which === 'sort') await chooseSort(at, view.filter);
   draw();

@@ -12,7 +12,7 @@ let failure: 'save' | 'close' | undefined;
 
 function draw() {
   const focus = document.activeElement;
-  const title = tr('自动分类', 'Automatic placement');
+  const title = tr('分类规则', 'Classification rules');
   const dialog = nt.context.place === 'dialog';
   root.innerHTML = `<nt-card label="${title}">
     <nt-row>${tr('重要事项', 'Important tasks')}<span slot="end">${tr('已标星', 'Starred')}</span></nt-row>

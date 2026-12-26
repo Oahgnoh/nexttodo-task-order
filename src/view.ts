@@ -13,10 +13,9 @@ export const hasFilters = (f: View['filter']) => !!(f.folder || f.starOnly || f.
 export const sortNames = () => ({due: tr('按截止时间', 'Due date'), new: tr('按添加时间', 'Newest first'), star: tr('标星优先', 'Starred first')});
 export const allFolders = () => tr('全部文件夹', 'All folders');
 export const rootName = (b: Pick<Board, 'data'>) => b.data.prefs?.root_name || tr('根目录', 'Root');
-export const rulesLabel = () => tr('分类规则', 'Classification rules');
 export const filtersLabel = () => tr('筛选和设置', 'Filters and settings');
 export const resetLabel = () => tr('清除筛选', 'Clear filters');
-export const doneLabel = () => tr('显示今日已完成', 'Show tasks finished today');
+export const doneLabel = () => tr('显示今日完成的事项', 'Show tasks finished today');
 export const addLabel = () => tr('添加事项', 'Add task');
 const label = (text: string) => `aria-label="${esc(text)}" title="${esc(text)}"`;
 
@@ -55,14 +54,14 @@ export function paint(root: HTMLElement, board: Board, view: View) {
   const head = (i: number) => `<span class="glyph">${icon(quadrantIcons[i])}</span>
     <span class="copy"><span class="title-line"><span class="title" title="${esc(names[i])}">${names[i]}</span>${narrow ? '' : badge(i)}</span><span class="hint">${hints[i]}</span></span>${narrow ? badge(i) : ''}`;
   const ratio = allTotal ? 100 * todayCount / allTotal : 0;
-  const progressLabel = tr(`查看今日已完成 · ${todayCount} 项`, `View tasks done today: ${todayCount}`);
+  const progressLabel = tr(`查看今日完成 · ${todayCount} 项`, `View tasks done today: ${todayCount}`);
   const progress = `<button class="progress" data-act="finished" aria-haspopup="dialog" aria-controls="finished" ${label(progressLabel)}>
     <svg viewBox="0 0 20 20" aria-hidden="true"><g fill="none" stroke-width="2.5"><circle cx="10" cy="10" r="8" stroke="var(--nt-rail)"/>${ratio ? `<circle cx="10" cy="10" r="8" pathLength="100" stroke="var(--nt-primary)" stroke-linecap="round" stroke-dasharray="${ratio} 100"/>` : ''}</g></svg>
     <span class="progress-label">${tr('今日完成', 'Done today')}</span><strong>${todayCount}</strong></button>`;
   const inboxButton = `<button class="tray-btn" data-act="inbox" aria-expanded="${view.inbox}">${icon('inbox','tray-icon')}<span class="tray-name">${names[4]}</span>${badge(4)}${icon('down','tray-arrow')}</button>`;
   const rangeLabel = tr('截止日期', 'Due date');
   const rangeOptions = Object.entries(ranges).map(([key, text]) => `<option value="${key}">${text}</option>`).join('');
-  const clearLabel = (text: string) => label(tr(`取消筛选：${text}`,`Remove filter: ${text}`));
+  const clearLabel = (text: string) => label(tr(`清除筛选：${text}`,`Clear filter: ${text}`));
   const tools = `<div class="tools">
       ${narrow ? '' : `<div class="folder-filter${filter.folder ? ' selected' : ''}">
         <button data-act="folder" aria-pressed="${!!filter.folder}" ${label(folder)}>${icon('folder')}<span>${esc(folder)}</span>${filter.folder ? '' : icon('down')}</button>
@@ -88,8 +87,8 @@ export function paint(root: HTMLElement, board: Board, view: View) {
     const inTray = bucket === 4;
     const move = inTray ? tr('分配象限', 'Assign quadrant') : tr('调整象限', 'Change quadrant');
     const moveLabel = [move, fixed ? tr('已固定','Pinned') : '', narrow ? '' : tr('可拖动','Draggable'), t.title].filter(Boolean).join(' · ');
-    const moveIcon = fixed ? icon('pin') : narrow ? '<span class="matrix-icon" aria-hidden="true"><i></i><i></i><i></i><i></i></span>' : icon('grip','grip');
-    const moveContent = inTray && narrow ? `<span class="assign-label">${fixed ? icon('pin') : ''}${tr('分配','Assign')}</span>` : moveIcon;
+    const moveIcon = fixed ? icon('pin') : '<span class="matrix-icon" aria-hidden="true"><i></i><i></i><i></i><i></i></span>';
+    const moveContent = inTray && narrow ? `<span class="assign-label">${moveIcon}${tr('分配','Assign')}</span>` : moveIcon;
     const complete = done ? (due?.repeat ? tr('查看重复事项','View recurring task') : tr('恢复待办', 'Reopen')) : tr('完成', 'Complete');
     const date = due ? `<span class="date${!done && due.date < today ? ' late' : !done && due.date === today ? ' today' : ''}">${compact ? '' : icon('clock')}<span data-date="${id}">${esc(due.date)}</span></span>` : '';
     const status = waiting ? `<span class="waiting-label">${tr('等待中', 'Waiting')}</span>` : '';
@@ -115,7 +114,7 @@ export function paint(root: HTMLElement, board: Board, view: View) {
     }
     const toggle = items.length > collapsed && selection !== i
       ? `<button class="more" data-act="more" aria-expanded="${expanded}">${expanded ? tr('收起列表', 'Show fewer') : tr(`查看其余 ${items.length - collapsed} 项`, `Show ${items.length - collapsed} more`)}${icon(i === 4 ? 'down' : 'expand')}</button>` : '';
-    const divider = `<span class="done-heading">${tr('今日已完成','Done today')} · ${items.length - firstDone}</span>`;
+    const divider = `<span class="done-heading">${tr('今日完成','Done today')} · ${items.length - firstDone}</span>`;
     return items.slice(0,limit).map((item,n) => (n === firstDone ? divider : '') + row(item,i)).join('') + toggle;
   }
   function inlineAdd(i: number) {
