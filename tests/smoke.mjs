@@ -7,6 +7,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import assert from 'node:assert/strict';
 import { setTimeout as wait } from 'node:timers/promises';
 import { checkAppearance } from './appearance.mjs';
+import { checkAddLayout } from './add-layout.mjs';
 
 function mock() {
   const handlers = {};
@@ -95,7 +96,12 @@ const proc=spawn(bin,['--headless','--disable-background-networking','--disable-
 const pending = new Map(), errors=[];
 let ws,seq=0;
 function call(method,params={}) {
-  return new Promise((resolve,reject)=>{const id=++seq;pending.set(id,{resolve,reject});ws.send(JSON.stringify({method,params,id}))});
+  return new Promise((resolve,reject)=>{
+    const id=++seq;
+    const timeout=setTimeout(()=>{pending.delete(id);reject(Error(`Browser did not answer ${method} ${params.expression?.slice(0,80) ?? ''}`))},7000);
+    pending.set(id,{resolve:value=>{clearTimeout(timeout);resolve(value)},reject:error=>{clearTimeout(timeout);reject(error)}});
+    ws.send(JSON.stringify({method,params,id}));
+  });
 }
 async function evaluate(expression){
   const info=await call('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});
@@ -103,7 +109,7 @@ async function evaluate(expression){
   return info.result.value;
 }
 async function settle() {
-  await evaluate('new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r(true))))');
+  await evaluate('new Promise(r=>{setTimeout(r,150);requestAnimationFrame(()=>requestAnimationFrame(r))})');
 }
 async function size(width,height,scale=1) {
   await call('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:scale,mobile:width<760});await settle();
@@ -336,6 +342,12 @@ async function verify(){
   await new Promise((resolve,reject)=>{ws.onopen=resolve;ws.onerror=reject});
   await call('Page.enable');await call('Runtime.enable');
   await call('Page.addScriptToEvaluateOnNewDocument',{source:`(${mock.toString()})()`});
+  let hosts=0;
+  const loadHost=async html=>{
+    const file=path.join(profile,`add-host-${++hosts}.html`);writeFileSync(file,html);
+    await call('Page.navigate',{url:pathToFileURL(file).href});
+  };
+  await checkAddLayout({addHtml:readFileSync(process.env.NT_TEST_ADD_SOURCE??path.join(root,'dist/plugin/add.html'),'utf8'),size,loadHost,evaluate,settle});
   await checkAppearance({size,load,click,evaluate,settle,screenshot});
   await size(1150,760,2);await load('index','.panel');
   await checkHostTheme('.panel','rgb(255, 255, 255)','rgb(38, 43, 51)');
@@ -520,7 +532,7 @@ async function verify(){
   await click('[data-testid="save"]');
   assert.equal(await evaluate(`document.activeElement.getAttribute('aria-invalid')`),'true');
   await evaluate(`{const input=document.querySelector('#task-title');input.value='测试输入';input.dispatchEvent(new Event('input'));window.savedDraft=input;}`);
-  assert.equal(await evaluate(`document.querySelector('.error').hidden`),true);
+  assert.equal(await evaluate(`document.querySelector('#add-error').hidden`),true);
   await keyboard('[data-testid="quadrant-1"]','ArrowDown');
   assert.equal(await evaluate('document.activeElement.dataset.q'),'3');
   await click('[data-testid="quadrant-auto"]');
@@ -531,7 +543,7 @@ async function verify(){
   await evaluate(`nt.ui.pickFolder=async()=>null`);await click('[data-testid="folder-pick"]');
   assert.equal(await evaluate(`document.querySelector('[data-testid="folder-value"]').textContent`),'设计项目');
   await evaluate(`nt.ui.pickFolder=async()=>{throw {code:'forbidden'}}`);await click('[data-testid="folder-pick"]');
-  assert.match(await evaluate(`document.querySelector('.error').textContent`),/未更改文件夹/);
+  assert.match(await evaluate(`document.querySelector('[data-testid=error]').textContent`),/未更改文件夹/);
   assert.equal(await evaluate(`document.querySelector('[data-testid="folder-value"]').textContent`),'设计项目');
   await click('[data-testid="date-clear"]');assert.equal(await evaluate('document.querySelector(`[data-testid="time-pick"]`).disabled'),true);
   assert.equal(await evaluate('document.querySelector(".placement").textContent'),'自动 · 暂时搁置');
@@ -546,11 +558,12 @@ async function verify(){
   await size(320,600);await evaluate(`document.body.style.fontSize='20px'`);await settle();
   assert.ok(await evaluate('document.documentElement.scrollWidth<=320'));
   await size(320,240);
-  for (const top of [0,900]) {
-    assert.ok(await evaluate(`(() => {const panel=document.querySelector('.add-content');panel.scrollTop=${top};
-      const btn=document.querySelector('[data-testid=save]'),r=btn.getBoundingClientRect();
-      return r.top>=0 && r.bottom<=innerHeight && panel.scrollHeight>panel.clientHeight && btn.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));})()`));
-  }
+  assert.ok(await evaluate(`(() => {
+    const panel=document.scrollingElement;if(panel.scrollHeight<=panel.clientHeight)return false;
+    return ['task-title','time-pick','save'].every(id=>{
+      const el=document.querySelector('[data-testid='+id+']');el.scrollIntoView({block:'nearest'});
+      const r=el.getBoundingClientRect();return r.top>=0 && r.bottom<=innerHeight && el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+    });})()`));
   assert.equal(await evaluate(`document.querySelectorAll('.quadrant-card[tabindex="0"]').length`),1);
   await evaluate(`document.body.style.fontSize=''`);await size(390,740);
   await evaluate(`nt.context.language='zh';fire('context')`);await click('[data-testid="quadrant-1"]');

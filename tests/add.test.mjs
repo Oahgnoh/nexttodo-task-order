@@ -80,13 +80,13 @@ test("input-method Enter is protected and host pickers are used", () => {
 });
 
 test("title validation survives rerenders and restores keyboard focus", () => {
-  assert.match(source, /titleInvalid: boolean/);
-  assert.match(source, /aria-invalid=\"\$\{state\.titleInvalid\}\"/);
+  assert.match(source, /titleError: string/);
+  assert.match(source, /aria-invalid=\"\$\{!!state\.titleError\}\"/);
   assert.match(source, /aria-describedby=\"add-error\"/);
   assert.match(source, /id=\"add-error\"/);
-  assert.match(source, /state\.titleInvalid = true;/);
+  assert.match(source, /state\.titleError = message;/);
   assert.match(source, /setError\(t\("请先填写事项标题。", "Enter a task title first\."\), 'task-title'\)/);
-  assert.match(source, /state\.titleInvalid = false;/);
+  assert.match(source, /state\.titleError = "";/);
 });
 
 test("async date and time results cannot overwrite newer edits", () => {
@@ -103,16 +103,13 @@ test("styles use host theme variables and responsive layout", () => {
   assert.match(css, /var\(--nt-text/);
   assert.match(css, /@media \(max-width: 430px\)/);
   assert.match(css, /@media \(min-width: 600px\)/);
-  assert.doesNotMatch(css, /#[0-9a-f]{3,8}/i);
+  assert.doesNotMatch(css, /#[0-9a-f]{3,8}(?![\w-])/i);
 });
 
-test("the keyboard reduces the scrollable form rather than hiding the actions", () => {
+test("the form does not cap reported content height to the iframe viewport", () => {
   assert.match(html, /interactive-widget=resizes-content/);
-  assert.match(source, /window\.visualViewport/);
-  assert.match(source, /viewport\.addEventListener\(['"]resize['"]/);
-  assert.match(css, /\.add-shell\s*\{[^}]*max-height:\s*var\(--visible-height, 100dvh\)/);
-  assert.match(css, /\.add-content\s*\{[^}]*overflow-y:\s*auto/);
-  assert.match(css, /\.actions\s*\{[^}]*flex:\s*none/);
+  assert.doesNotMatch(source, /visualViewport/);
+  assert.doesNotMatch(css, /\b(?:height|max-height|overflow-y)\s*:\s*(?:100(?:d)?vh|var\(--visible-height)/);
   assert.match(css, /env\(safe-area-inset-bottom\)/);
 });
 

@@ -10,7 +10,7 @@ const app = document.querySelector<HTMLElement>("#app .add-shell");
 const state: {
   language: "zh" | "en";
   title: string;
-  titleInvalid: boolean;
+  titleError: string;
   q: number;
   folder: string | null;
   folderLabel: string;
@@ -25,7 +25,7 @@ const state: {
 } = {
   language: "zh",
   title: "",
-  titleInvalid: false,
+  titleError: "",
   q: -1,
   folder: null,
   folderLabel: "",
@@ -72,7 +72,6 @@ function args(): void {
 
 function render(focus?: string): void {
   if (!app) return;
-  const scrollTop = app.querySelector('.add-content')?.scrollTop ?? 0;
   const focused = document.activeElement as HTMLElement | null;
   focus ??= focused?.dataset.testid;
   const caret = focused instanceof HTMLInputElement ? [focused.selectionStart,focused.selectionEnd] : null;
@@ -84,13 +83,15 @@ function render(focus?: string): void {
     : state.classificationPending ? t("重试保存", "Retry save")
     : state.createdId ? t("重试关闭", "Retry close") : t("添加事项", "Add task");
   const error = app.dataset.error || "";
+  const notice = (attributes: string, text: string) => `<p ${attributes} class="error" role="alert" ${text ? "" : "hidden"}>${text ? `${icon("alert")}<span>${esc(text)}</span>` : ""}</p>`;
   app.innerHTML = `${symbols}
     <section class="add-content">
       <div class="field title-field">
         <label class="sr-only" for="task-title">${t("事项标题", "Task title")}</label>
-        <input id="task-title" data-testid="task-title" autocomplete="off" maxlength="200" enterkeyhint="done" aria-invalid="${state.titleInvalid}" aria-describedby="add-error" placeholder="${t("要做什么？", "What needs doing?")}" value="${esc(state.title)}" />
+        <input id="task-title" data-testid="task-title" autocomplete="off" maxlength="200" enterkeyhint="done" aria-invalid="${!!state.titleError}" aria-describedby="add-error" placeholder="${t("要做什么？", "What needs doing?")}" value="${esc(state.title)}" />
         <button type="button" class="star-button ${state.starred ? "is-on" : ""}" data-testid="star-toggle" aria-pressed="${state.starred}" title="${t("标星", "Star task")}">${icon("star")}<span class="sr-only">${t("标星", "Star task")}</span></button>
       </div>
+      ${notice('id="add-error"', state.titleError)}
       <section class="section" aria-labelledby="quadrant-label">
         <div class="section-head"><h2 id="quadrant-label">${t("放入象限", "Placement")}</h2><span class="placement" aria-live="polite" data-testid="quadrant-value">${destination()}</span></div>
         ${placementGrid(state.q)}
@@ -116,9 +117,8 @@ function render(focus?: string): void {
         </div>
       </section>
     </section>
-    <p id="add-error" class="error" data-testid="error" role="alert" ${error ? "" : "hidden"}>${error ? `${icon("alert")}<span>${esc(error)}</span>` : ""}</p>
+    ${notice('data-testid="error"', error)}
     <footer class="actions"><button type="button" class="secondary" data-testid="cancel">${t("取消", "Cancel")}</button><button type="button" class="primary" data-testid="save" ${state.submitting || state.folderPending ? "disabled aria-busy=\"true\"" : ""}>${saveLabel}</button></footer>`;
-  app.querySelector('.add-content')!.scrollTop = scrollTop;
   bind();
   if (state.submitting || state.folderPending) {
     app.querySelectorAll<HTMLInputElement | HTMLButtonElement>('input,button').forEach(el => { el.disabled = true; });
@@ -139,14 +139,15 @@ function render(focus?: string): void {
   }
   if (focus && !state.submitting && !state.folderPending) {
     const target = app.querySelector<HTMLElement>(`[data-testid="${CSS.escape(focus)}"]`);
-    target?.focus({preventScroll:true});
+    target?.focus({preventScroll: focus !== 'task-title' || !state.titleError});
     if (target instanceof HTMLInputElement && caret) target.setSelectionRange(caret[0],caret[1]);
   }
 }
 
 function setError(message: string, focus?: string): void {
   if (!app) return;
-  app.dataset.error = message;
+  if (focus === 'task-title') state.titleError = message;
+  else app.dataset.error = message;
   render(focus);
 }
 
@@ -180,16 +181,14 @@ async function submit(): Promise<void> {
   const input = document.querySelector<HTMLInputElement>("#task-title");
   state.title = input?.value.trim() ?? state.title.trim();
   if (!state.title) {
-    state.titleInvalid = true;
     setError(t("请先填写事项标题。", "Enter a task title first."), 'task-title');
     return;
   }
   if ([...state.title].length > 200) {
-    state.titleInvalid = true;
     setError(t("标题不能超过 200 个字。", "The title must be 200 characters or fewer."), 'task-title');
     return;
   }
-  state.titleInvalid = false;
+  state.titleError = "";
   state.submitting = true;
   if (app) delete app.dataset.error;
   render();
@@ -309,11 +308,10 @@ function bind(): void {
   const input = document.querySelector<HTMLInputElement>("#task-title");
   input?.addEventListener("input", () => {
     state.title = input.value;
-    if (state.titleInvalid && state.title.trim() && [...state.title].length <= 200) {
-      state.titleInvalid = false;
+    if (state.titleError && state.title.trim() && [...state.title].length <= 200) {
+      state.titleError = "";
       input.setAttribute('aria-invalid', 'false');
-      if (app) delete app.dataset.error;
-      document.querySelector<HTMLElement>('.error')!.hidden = true;
+      document.querySelector<HTMLElement>('#add-error')!.hidden = true;
     }
   });
   input?.addEventListener("keydown", (event) => {
@@ -364,17 +362,6 @@ function init(): void {
   args();
   localize();
   state.language = nt.context.language === "en" ? "en" : "zh";
-  // Some mobile WebViews pan or shrink the visual viewport without resizing the layout.
-  const viewport = window.visualViewport;
-  if (app && viewport) {
-    const fit = () => {
-      app.style.setProperty('--visible-height', `${viewport.height}px`);
-      app.style.setProperty('--visible-top', `${viewport.offsetTop}px`);
-    };
-    viewport.addEventListener('resize', fit);
-    viewport.addEventListener('scroll', fit);
-    fit();
-  }
   render();
   const initial = state.folder;
   if (initial) void nt.data().then(data => {
@@ -392,7 +379,7 @@ function init(): void {
     render();
   });
   const title = document.querySelector<HTMLInputElement>("#task-title");
-  title?.focus();
+  title?.focus({preventScroll:true});
 }
 
 init();
