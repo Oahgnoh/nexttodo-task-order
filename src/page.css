@@ -13,7 +13,7 @@
 }
 #app button:focus-visible, #feedback button:focus-visible {outline:2px solid var(--nt-primary); outline-offset:-2px; z-index:1}
 #app button {touch-action:manipulation; scroll-margin-block:10px 84px}
-#app button:active:where(:not(.progress)) {background:var(--nt-press)}
+#app button:active:where(:not(.progress,.row-main)) {background:var(--nt-press)}
 #app[aria-busy=true] button,#app [aria-busy=true] {cursor:progress}
 #app .row[aria-busy=true] .circle {border-color:var(--nt-primary); background:var(--nt-primary-container)}
 #app svg {display:block; flex:none}
@@ -90,6 +90,10 @@
 .done .circle {color:var(--muted); background:var(--soft); border-color:transparent}
 .done .star {opacity:.8}
 #app .row-main {flex:1; display:block; padding:0 4px; text-align:left; border-radius:var(--nt-radius-small,6px); white-space:normal}
+#app .row {-webkit-touch-callout:none; -webkit-tap-highlight-color:transparent}
+#app .row:is(.touch-pressed,.menu-open), #app .row:active:not(:has(.complete:active,.move:active)) {background:var(--nt-press); transition:none}
+#app .row-main:focus-visible {outline:none}
+#app .row:has(.row-main:focus-visible) {outline:2px solid var(--nt-primary); outline-offset:-2px}
 .task-title {font-weight:var(--nt-font-weight,400); font-size:1em; gap:6px; line-height:1.45}
 #app:not(.compact) .task-title {align-items:flex-start}
 #app:not(.compact) .task-title .text {display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; white-space:normal; overflow-wrap:anywhere}

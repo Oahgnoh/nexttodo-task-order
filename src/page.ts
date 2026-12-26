@@ -1,7 +1,7 @@
 import { assign, collapsedLimit, group, isDone, localDay, overviewLimit, type Item, type Q } from './model';
 import { localize, navigateChoices, problem, quadrantNames, tr } from './shared';
 import { keyFor, markDone, paths, readBoard, setPin } from './store';
-import { chooseFolder, chooseSort, readOptions } from './filter-options';
+import { chooseFolder, chooseSort, optionsKey, readOptions } from './filter-options';
 import { openFinished } from './finished';
 import { addLabel, clearDueCache, filtersLabel, paint, type Board, type View } from './view';
 import './page.css';
@@ -22,6 +22,17 @@ let back: (() => void) | undefined;
 type Reveal = { id: string };
 let undo: (() => Promise<Reveal | void>) | undefined;
 let messageTimer: number;
+let press: {row: HTMLElement; pointer: number; x: number; y: number; timer: number} | undefined;
+let heldRow: HTMLElement | undefined;
+
+// Only the switches persist across board sessions, not date/folder filters or sort.
+const initialOptions = nt.device.storage.get(optionsKey).then(raw => {
+  const options = readOptions(raw);
+  if (!options) return;
+  view.filter.starOnly = options.starOnly;
+  view.filter.done = options.done;
+  view.compact = options.compact;
+}, error => nt.ui.toast(problem(error)));
 
 // Renders replace the board. Keep the same control focused, never the next task's checkbox.
 function focusTarget() {
@@ -100,7 +111,7 @@ async function drain() {
       dirty = false;
       let snapshot: Board;
       try {
-        snapshot = await readBoard(nt, reuse);
+        [snapshot] = await Promise.all([readBoard(nt, reuse), initialOptions]);
       } catch (error) {
         // A newer data event gets another chance instead of being hidden by an older failure.
         if (dirty) continue;
@@ -240,6 +251,44 @@ async function choosePlacement(id: string, inTray: boolean) {
   if (task) await move(task, q === -1 ? undefined : q as Q);
 }
 
+async function taskActions(t: Item, at: HTMLElement): Promise<void> {
+  // swipe runs the configured action (which can be delete). Never guess the side.
+  const side = (['left','right'] as const).find(side => nt.context.swipe?.[side] === 'more');
+  if (side && nt.ui.swipe) {
+    try { return await nt.ui.swipe(t.id, side, {at}); }
+    catch (error) { if ((error as {code?:string})?.code !== 'unsupported') throw error; }
+  }
+  const action = await nt.ui.choose([
+    {value:'star', label:t.starred ? tr('取消标星','Unstar') : tr('标星','Star')},
+    {value:'delete', label:tr('删除事项','Delete task')},
+  ], {at});
+  if (action === 'star') {
+    await commit(() => nt.apply([{op:'task.update', id:t.id, starred:!t.starred}]));
+  } else if (action === 'delete') {
+    const title = t.title.length > 60 ? t.title.slice(0, 60) + '…' : t.title;
+    if (!await nt.ui.confirm(tr(`删除事项「${title}」？`, `Delete “${title}”?`))) return;
+    await commit(() => nt.apply([{op:'task.delete', id:t.id}]));
+  }
+}
+
+function clearLongPress() {
+  clearTimeout(press?.timer);
+  press?.row.classList.remove('touch-pressed');
+  press = undefined;
+}
+
+function showActions(row: HTMLElement) {
+  clearLongPress();
+  if (!row.isConnected || dragging) return;
+  const task = board?.data.tasks.find(item => item.id === row.dataset.id);
+  if (!task) return;
+  void run(async () => {
+    row.classList.add('menu-open');
+    try { await taskActions(task, row); }
+    finally { row.classList.remove('menu-open'); }
+  });
+}
+
 async function move(t: Item, q: Q | undefined) {
   if (!board || isDone(t)) return;
   const old = board.pinned.get(t.id);
@@ -334,21 +383,31 @@ async function add(q: Q) {
   const t = board?.data.tasks.find(it => it.id === result.id);
   if (t && board && !revealItem(t.id)) {
     message(tr('已添加，当前筛选下不可见。','Added outside the current filter.'), async () => {
-      resetFilters();
+      await clearStar();
+      Object.assign(view.filter, {range:'all', folder:''});
       return {id:t.id};
     },tr('清除筛选并查看','Clear filters and show'));
   }
 }
 
-function resetFilters() {
-  Object.assign(view.filter, { range: 'all', folder: '', starOnly: false });
+async function clearStar() {
+  if (!view.filter.starOnly) return;
+  await nt.device.storage.set(optionsKey, {...view.filter, compact:view.compact, starOnly:false});
+  view.filter.starOnly = false;
 }
 
 async function menu(at: HTMLElement, which: string) {
   if (!board) return;
   if (which === 'options') {
-    const result = await nt.ui.dialog('filters', {title:filtersLabel(), args:{...view.filter, compact:view.compact, narrow:view.narrow}});
-    if (!result || typeof result !== 'object' || Array.isArray(result) || !board) return;
+    const dialogId = nt.id();
+    let result = await nt.ui.dialog('filters', {title:filtersLabel(), args:{...view.filter, compact:view.compact, narrow:view.narrow, dialogId}});
+    if (result === null) {
+      // Outside tap / system close: ignore earlier dialogs if nothing changed this time.
+      const saved = await nt.device.storage.get(optionsKey);
+      if (!saved || typeof saved !== 'object' || Array.isArray(saved) || saved.dialogId !== dialogId) return;
+      result = saved;
+    }
+    if (!board) return;
     const options = readOptions(result);
     if (!options) return;
     const {compact, ...filter} = options;
@@ -369,12 +428,12 @@ async function click(b: HTMLElement) {
   const id = b.closest<HTMLElement>('.row')?.dataset.id;
   const t = id ? board.data.tasks.find(item => item.id === id) : undefined;
   if (t) {
-    if (act === 'open') return nt.ui.open(t.id);
+    if (act === 'open' || b.matches('.row')) return nt.ui.open(t.id);
     if (act === 'complete') return complete(t);
     if (act === 'move') return choosePlacement(t.id, q === 4);
   }
   switch (act) {
-    case 'clear-star': view.filter.starOnly = false; break;
+    case 'clear-star': await clearStar(); break;
     case 'clear-folder': view.filter.folder = ''; break;
     case 'finished': return openFinished(view);
     case 'inbox': view.inbox = !view.inbox; break;
@@ -408,9 +467,46 @@ async function click(b: HTMLElement) {
   draw();
 }
 root.addEventListener('click', e => {
-  const b = (e.target as Element).closest<HTMLElement>('[data-act]');
+  const b = (e.target as Element).closest<HTMLElement>('[data-act],.row');
+  if (heldRow?.contains(b) && e.detail !== 0) {
+    heldRow = undefined;
+    e.preventDefault();
+    return;
+  }
   if (b && !dragging) void run(() => click(b));
 });
+
+root.addEventListener('contextmenu', e => {
+  const row = (e.target as Element).closest<HTMLElement>('.row');
+  if (!row) return;
+  e.preventDefault();
+  // Some WebViews fire contextmenu before the timer, others after it.
+  if (heldRow === row) return;
+  if (press?.row === row || e.pointerType === 'touch') heldRow = row;
+  showActions(row);
+});
+
+root.addEventListener('pointerdown', e => {
+  clearLongPress();
+  heldRow = undefined;
+  if (e.pointerType !== 'touch' || !e.isPrimary || busy) return;
+  const row = (e.target as Element).closest<HTMLElement>('.row');
+  if (!row) return;
+  // Touch WebViews may defer :active until finger-up or skip it altogether.
+  if (!(e.target as Element).closest('.complete,.move')) row.classList.add('touch-pressed');
+  const timer = window.setTimeout(() => {
+    heldRow = row;
+    showActions(row);
+  }, 500);
+  press = {row, pointer:e.pointerId, x:e.clientX, y:e.clientY, timer};
+});
+root.addEventListener('pointermove', e => {
+  if (press && e.pointerId === press.pointer && Math.hypot(e.clientX - press.x, e.clientY - press.y) > 8) clearLongPress();
+});
+window.addEventListener('pointerup', clearLongPress);
+window.addEventListener('pointercancel', clearLongPress);
+window.addEventListener('blur', clearLongPress);
+window.addEventListener('scroll', clearLongPress, {passive:true});
 root.addEventListener('change', e => {
   if (!(e.target instanceof HTMLElement) || !e.target.matches('.ranges')) return;
   const range = e.target.getAttribute('value');

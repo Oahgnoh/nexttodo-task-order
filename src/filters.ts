@@ -1,18 +1,22 @@
-import { chooseFolder, chooseSort, readOptions } from './filter-options';
+import { chooseFolder, chooseSort, optionsKey, readOptions } from './filter-options';
 import { icon, symbols } from './icons';
 import { localize, problem, tr } from './shared';
 import { paths } from './store';
-import { allFolders, doneLabel, hasFilters, resetLabel, rootName, sortNames } from './view';
+import { allFolders, doneLabel, filtersLabel, hasFilters, resetLabel, rootName, sortNames } from './view';
 import './filters.css';
 
 const root = document.querySelector<HTMLElement>('#filters')!;
 const args = nt.context.args;
 // A desktop dialog is also narrow. Show the extra rows only for a narrow board.
 const narrow = !!args && typeof args === 'object' && !Array.isArray(args) && args.narrow === true;
+const dialogId = args && typeof args === 'object' && !Array.isArray(args) && typeof args.dialogId === 'string' ? args.dialogId : '';
 const draft = readOptions(args) ?? {range:'all', folder:'', sort:'due', starOnly:false, done:false, compact:false};
+let saved = {...draft};
+let pending: Promise<void> | undefined;
 let folderLabel = '';
 let language = nt.context.language;
 let requested = 0;
+let closing = false;
 document.body.insertAdjacentHTML('afterbegin', symbols);
 
 const link = (key: string, symbol: string, label: string) => `<nt-row clickable chevron data-option="${key}">
@@ -33,9 +37,48 @@ function draw() {
   </nt-card>
   <footer class="dialog-actions">
     <nt-button variant="text" data-option="reset">${resetLabel()}</nt-button>
-    <nt-button data-option="close">${tr('完成','Done')}</nt-button>
   </footer>`;
   update();
+}
+
+// The host can dismiss the dialog without calling onBack or returning a result.
+// Start immediately and coalesce changes while a device write is in progress.
+async function save() {
+  try {
+    while (draft.starOnly !== saved.starOnly || draft.done !== saved.done || draft.compact !== saved.compact ||
+           draft.folder !== saved.folder || draft.sort !== saved.sort || draft.range !== saved.range) {
+      const next = {...draft};
+      await nt.device.storage.set(optionsKey, {...next, dialogId});
+      saved = next;
+    }
+  } catch (error) {
+    Object.assign(draft, saved);
+    update();
+    void refreshFolder();
+    await nt.ui.toast(problem(error));
+  }
+}
+
+function changed() {
+  update();
+  pending ??= save().finally(() => { pending = undefined; });
+}
+
+function listenBack() {
+  nt.ui.onBack(() => { void closeDialog(); }, {title:filtersLabel()});
+}
+
+async function closeDialog() {
+  if (closing) return;
+  closing = true;
+  try {
+    await pending;
+    await nt.ui.close({...draft});
+  } catch (error) {
+    closing = false;
+    listenBack();
+    await nt.ui.toast(problem(error));
+  }
 }
 
 function update() {
@@ -66,14 +109,14 @@ async function refreshFolder() {
 }
 
 async function activate(e: Event) {
-  if (root.inert || !(e.target instanceof Element)) return;
+  if (closing || root.inert || !(e.target instanceof Element)) return;
   if (e.type === 'click' && e.target.closest('nt-switch')) return;
   const row = e.target.closest<HTMLElement>('[data-option]');
   if (!row || row.hasAttribute('disabled')) return;
   const key = row.dataset.option;
   if (key === 'done' || key === 'compact' || key === 'starOnly') {
-    draft[key] = !draft[key];
-    update();
+    draft[key] = e.type === 'change' ? e.target.hasAttribute('checked') : !draft[key];
+    changed();
     return;
   }
   root.inert = true;
@@ -84,18 +127,18 @@ async function activate(e: Event) {
       ++requested;
       folderLabel = draft.folder === 'root' ? rootName({data}) : paths(data).get(draft.folder) || '';
     } else if (key === 'sort') await chooseSort(row, draft);
-    else {
-      const result = key === 'reset' ? {...draft, range:'all', folder:'', starOnly:false} : {...draft};
-      await nt.ui.close(result);
-      return;
+    else if (key === 'reset') {
+      Object.assign(draft, {range:'all', folder:'', starOnly:false});
+      folderLabel = '';
     }
+    changed();
   } catch (error) { await nt.ui.toast(problem(error)); }
   root.inert = false;
-  update();
 }
 
 root.addEventListener('click', activate);
 root.addEventListener('change', activate);
+listenBack();
 nt.on('context', () => {
   localize();
   if (language !== nt.context.language) { language = nt.context.language; draw(); void refreshFolder(); }

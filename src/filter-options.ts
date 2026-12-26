@@ -2,6 +2,8 @@ import { paths } from './store';
 import { allFolders, rootName, sortNames, type Board, type View } from './view';
 
 type Filter = View['filter'];
+export const optionsKey = 'board-filters';
+
 export function readOptions(raw: unknown): (Filter & {compact:boolean}) | undefined {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return;
   const {range, folder, sort, starOnly, done, compact} = raw as Record<string, unknown>;

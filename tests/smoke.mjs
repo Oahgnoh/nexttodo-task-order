@@ -34,7 +34,9 @@ function mock() {
     prefs:{},completions:[],
   };
   const memory = window.memory = new Map([['q:t2',0],['q:t8',3],['pulse:appearance','dark']]);
-  const log = window.log = {reads:[], writes:[], ops:[], toast:[], choose:[], open:[], close:[], dialogs:[]};
+  const local = window.local = new Map();
+  let session = 0;
+  const log = window.log = {reads:[], writes:[], ops:[], toast:[], choose:[], open:[], close:[], dialogs:[], swipes:[], menus:[], confirms:[]};
   window.fire = event => {
     if (event === 'context') document.documentElement.toggleAttribute('data-host-dark',nt.context.theme.dark);
     return handlers[event]?.(nt.context);
@@ -42,14 +44,17 @@ function mock() {
   window.nt = {
     context:{language:'zh',layout:'wide',theme:{dark:false},place:location.href.includes('index.html')?'page':'dialog',
       args:{q:1,folder:'f1',rootName:'我的 <收件箱>',date:date(0),starred:true,rules:{days:3,undatedInbox:false}}},
-    on:(name,fn)=>{handlers[name]=fn;return ()=>{};}, id:()=> 'new-task',
+    on:(name,fn)=>{handlers[name]=fn;return ()=>{};}, id:()=>nt.context.place==='page'?`dialog-${++session}`:'new-task',
+    device:{storage:{get:async k=>local.get(k),set:async(k,v)=>{if(window.noSpace)throw {code:'too_fast'};local.set(k,structuredClone(v))}}},
     data:async()=>structuredClone(state),
     apply:async ops=>{
       if(window.denied) throw {code:'forbidden'};
       log.ops.push(ops);
       for (const op of ops) {
         if(op.op==='task.create')state.tasks.push({...op,status:'ready',done_at:null});
-        else if (op.op==='task.update') Object.assign(state.tasks.find(t=>t.id===op.id), {status:op.done?'done':'ready',done_at:op.done?Date.now():null,updated_at:Date.now()});
+        else if (op.op==='task.delete') state.tasks=state.tasks.filter(t=>t.id!==op.id);
+        else if (op.op==='task.update') Object.assign(state.tasks.find(t=>t.id===op.id),
+          'starred' in op ? {starred:op.starred} : {status:op.done?'done':'ready',done_at:op.done?Date.now():null,updated_at:Date.now()});
       }
       window.fire('data');
     },
@@ -57,15 +62,16 @@ function mock() {
       set:async(k,v)=>{if(window.noSpace)throw {code:'too_fast'};log.writes.push(k);memory.set(k,v);window.fire('data')},
       remove:async k=>{log.writes.push(k);memory.delete(k);window.fire('data')}},
     format:{due:async d=>`${d.date<date(0)?'逾期 1 天':d.date===date(0)?'今天':Number(d.date.slice(5,7))+'月'+Number(d.date.slice(8))+'日'}${d.time?' '+d.time:''}`,date:async d=>d},
-      ui:{choose:async (options,{at,value})=>{log.options=options;log.pick=[at.dataset.option||at.dataset.act,value];return log.choose.shift()??null},open:async id=>log.open.push(id),
+      ui:{choose:async (options,{at,value})=>{log.options=options;log.pick=[at.dataset.option||at.dataset.act,value];if(at.matches('.row'))log.menus.push(at.dataset.id);return log.choose.shift()??null},open:async id=>log.open.push(id),
+      swipe:async(id,side,{at})=>{log.swipes.push([id,side,at.dataset.id]);if(window.unsupported)throw {code:'unsupported'}},
       close:async arg=>{if(window.closeFailures){window.closeFailures--;throw {code:'too_fast'}}log.close.push(arg)},
-      toast:async text=>log.toast.push(text),confirm:async()=>true,sound:async()=>{},
+      toast:async text=>log.toast.push(text),confirm:async text=>{log.confirms.push(text);return !window.decline},sound:async()=>{},
       onBack:handler=>{const back=window.back=()=>{window.back=null;handler()};return ()=>{if(window.back===back)window.back=null}},
       dialog:async(id,o)=>{log.dialogs.push([id,o]);
         if(id==='filters' && window.applyOptions){const apply=window.applyOptions;window.applyOptions=null;return apply(o.args)}
         const result=window.dialogResult??null;window.dialogResult=null;return result},pickDate:async()=>date(1),pickTime:async()=>'19:15',pickFolder:async()=>'f2'},
   };
-  if(location.pathname.endsWith('/filters.html')) nt.context.args={range:'all',folder:'',sort:'due',starOnly:false,done:false,compact:false,narrow:location.hash!=='#desktop'};
+  if(location.pathname.endsWith('/filters.html')) nt.context.args={range:'all',folder:'',sort:'due',starOnly:false,done:false,compact:false,narrow:location.hash!=='#desktop',dialogId:'dialog-1'};
   if(location.pathname.endsWith('/assign.html')) nt.context.args={id:'t13'};
   document.addEventListener('DOMContentLoaded',()=>{
     const el=document.createElement('style');el.textContent=`
@@ -147,9 +153,10 @@ async function toggleOption(key){
 }
 async function checkFilters(){
   await size(375,680);await load('index','.panel');await click('.tray-btn');await click('.tune');
-  assert.deepEqual(await evaluate('log.dialogs.at(-1)'),['filters',{title:'筛选和设置',args:{range:'all',folder:'',sort:'due',starOnly:false,done:false,compact:false,narrow:true}}]);
+  assert.deepEqual(await evaluate('log.dialogs.at(-1)'),['filters',{title:'筛选和设置',args:{range:'all',folder:'',sort:'due',starOnly:false,done:false,compact:false,narrow:true,dialogId:'dialog-1'}}]);
   assert.ok(await evaluate(`!document.querySelector('#filters') && !!document.querySelector('.tray')`));
-  await load('filters',option('close'));
+  await load('filters','#filters nt-switch');
+  assert.ok(await evaluate(`!document.querySelector('[data-option=close]') && document.querySelectorAll('#filters nt-button').length===1`));
   const links=`[...document.querySelectorAll('#filters nt-row[clickable][chevron]')].map(el=>el.dataset.option)`;
   const values=`[...document.querySelectorAll('#filters bdi')].map(el=>el.textContent)`;
   assert.deepEqual(await evaluate(links),['folder','sort']);
@@ -162,14 +169,24 @@ async function checkFilters(){
   assert.deepEqual(await evaluate(values),['全部文件夹','标星优先']);
   await clickNative(`${option('done')} nt-switch`,'button');await click(option('compact'));
   assert.deepEqual(await evaluate(`[...document.querySelectorAll('#filters nt-switch[checked]')].map(b=>b.parentElement.dataset.option)`),['done','compact']);
-  await evaluate('window.closeFailures=1');await click(option('close'));
+  const saved=await evaluate(`local.get('board-filters')`);
+  assert.ok(saved.done && saved.compact && saved.sort==='star' && saved.dialogId==='dialog-1');
+  await evaluate('window.closeFailures=1;window.back()');await settle();
   assert.ok(await evaluate(`!document.querySelector('#filters').inert && log.toast.length===1`));
-  await click(option('close'));
+  await evaluate('window.back()');await settle();
   const applied=await evaluate('log.close.at(-1)');
   assert.deepEqual(applied,{range:'all',folder:'',sort:'star',starOnly:false,done:true,compact:true});
   await load('index','.panel');await evaluate(`window.dialogResult=${JSON.stringify(applied)}`);await click('.tune');
   assert.deepEqual(await evaluate('log.dialogs.map(([id])=>id)'),['filters']);
   assert.ok(await evaluate(`document.querySelector('#app').classList.contains('compact')`));
+  // A backdrop dismissal returns null. Only the matching dialog's edits apply.
+  await load('index','.panel','?dismiss');
+  await evaluate(`window.applyOptions=()=>{local.set('board-filters',${JSON.stringify(saved)});return null}`);
+  await click('.tune');
+  await click('.progress');
+  assert.ok(await evaluate(`!!document.querySelector('#app.compact') && log.dialogs.at(-1)[1].args.filter.done`));
+  await selectRange('today');await click('.tune');
+  assert.equal(await evaluate(`document.querySelector('.ranges').getAttribute('value')`),'today');
   await load('filters',option('folder'));
   await evaluate(`fixture.tasks=[];fixture.folders[0].name='<b>Long folder</b>'.repeat(20);fire('data');log.choose.push(fixture.folders[0].id)`);
   await click(option('folder'));assert.deepEqual(await evaluate('log.pick'),['folder','all']);
@@ -184,12 +201,75 @@ async function checkFilters(){
   assert.deepEqual(short,{native:true,folder:true,scroll:true,sort:'Starred first',fits:true});
   await screenshot('filters-short');
   await evaluate('scrollTo(0,document.documentElement.scrollHeight)');await click(option('reset'));
+  assert.ok(await evaluate(`!log.close.length && local.get('board-filters').folder===''`));
+  await evaluate('window.back()');await settle();
   assert.deepEqual(await evaluate('log.close.at(-1)'),{range:'all',folder:'',sort:'star',starOnly:false,done:false,compact:false});
-  await size(390,640);await load('index','.panel');await load('filters',option('close'),'#desktop');
+  await size(390,640);await load('index','.panel');await load('filters','#filters nt-switch','#desktop');
   assert.deepEqual(await evaluate(links),[]);
   assert.equal(await evaluate(`document.querySelectorAll('#filters nt-card').length`),1);
-  await click(option('starOnly'));await click(option('close'));
-  assert.ok(await evaluate(`log.close.at(-1).starOnly && !log.close.at(-1).rules`));
+  await evaluate('window.noSpace=true');await click(option('starOnly'));
+  assert.ok(await evaluate(`!document.querySelector('[data-option=starOnly] nt-switch[checked]') && !local.size && log.toast.length===1`));
+  await evaluate(`window.noSpace=false;const write=nt.device.storage.set;
+    nt.device.storage.set=(k,v)=>new Promise(resolve=>{nt.device.storage.set=write;window.flush=()=>resolve(write(k,v))});
+    for(const key of ['starOnly','compact','done']) document.querySelector('[data-option='+key+']').click();window.back()`);
+  assert.equal(await evaluate('log.close.length'),0);
+  await evaluate('window.flush()');await settle();
+  const stored=await evaluate(`local.get('board-filters')`);
+  assert.ok(stored.starOnly && stored.compact && stored.done && await evaluate(`log.close.at(-1).done`));
+  const reload=async options=>{
+    const {identifier}=await call('Page.addScriptToEvaluateOnNewDocument',{source:`local.set('board-filters',${JSON.stringify(options)})`});
+    await load('index','.panel','?restore='+Number(options.starOnly));
+    await call('Page.removeScriptToEvaluateOnNewDocument',{identifier});
+  };
+  await reload({...stored,dialogId:'prior',folder:'f1',sort:'star',range:'today'});await click('.tune');
+  assert.deepEqual(await evaluate('log.dialogs.at(-1)[1].args'),{range:'all',folder:'',sort:'due',starOnly:true,done:true,compact:true,narrow:true,dialogId:'dialog-1'});
+  await click('.clear-star');await reload(await evaluate(`local.get('board-filters')`));
+  await click('.progress');
+  assert.ok(await evaluate(`!document.querySelector('.clear-star') && !!document.querySelector('#app.compact') && log.dialogs.at(-1)[1].args.filter.done`));
+}
+async function checkTaskMenu(){
+  await size(390,760);await load('index','.panel','?menus');
+  const center=()=>evaluate(`(() => {const r=document.querySelector('[data-id=t0] .row-main').getBoundingClientRect();
+    return {x:Math.round(r.left+r.width/2),y:Math.round(r.top+r.height/2)}})()`);
+  const point=await center();
+  const touch=type=>call('Input.dispatchTouchEvent',{type,touchPoints:type==='touchStart'?[point]:[]});
+  await call('Emulation.setTouchEmulationEnabled',{enabled:true});
+  await touch('touchStart');await settle();
+  const pressed=await evaluate(`(() => {const row=document.querySelector('[data-id=t0]'),main=row.querySelector('.row-main');
+    return [getComputedStyle(row).backgroundColor,getComputedStyle(main).backgroundColor,getSelection().toString()]})()`);
+  assert.notEqual(pressed[0],'rgba(0, 0, 0, 0)');assert.deepEqual(pressed.slice(1),['rgba(0, 0, 0, 0)','']);
+  await touch('touchEnd');await settle();
+  assert.deepEqual(await evaluate('log.open'),['t0']);
+  await touch('touchStart');await wait(660);await touch('touchEnd');await settle();
+  assert.deepEqual(await evaluate('[log.menus,log.open,log.options.map(o=>o.label)]'),[['t0'],['t0'],['取消标星','删除事项']]);
+  await call('Emulation.setTouchEmulationEnabled',{enabled:false});
+  await evaluate(`window.gesture=(type,x=10)=>document.querySelector('[data-id=t0] .text').dispatchEvent(
+    new PointerEvent(type,{pointerId:4,pointerType:'touch',isPrimary:true,bubbles:true,cancelable:true,clientX:x,detail:1}));
+    gesture('pointerdown');gesture('pointermove',34);`);
+  await wait(550);
+  assert.deepEqual(await evaluate('log.menus'),['t0']);
+  await evaluate(`gesture('pointerup');gesture('pointerdown');gesture('contextmenu');gesture('pointerup');gesture('click')`);
+  await wait(550);
+  assert.deepEqual(await evaluate('[log.menus,log.open]'),[['t0','t0'],['t0']]);
+  await size(1080,760);await evaluate(`nt.context.language='en';nt.context.theme.dark=true;fire('context')`);await settle();
+  async function rightClick(){
+    const pos=await center();
+    for(const type of ['mousePressed','mouseReleased'])await call('Input.dispatchMouseEvent',{type,...pos,button:'right',clickCount:1});
+    await settle();
+  }
+  await evaluate(`nt.context.swipe={left:'delete',right:'more'}`);await rightClick();
+  assert.deepEqual(await evaluate('log.swipes'),[['t0','right','t0']]);
+  await evaluate(`nt.context.swipe={left:'more',right:'done'};window.unsupported=true`);await rightClick();
+  assert.deepEqual(await evaluate('log.options.map(o=>o.label)'),['Unstar','Delete task']);
+  await evaluate(`nt.context.swipe={left:'delete',right:'done'};log.choose.push('star','star','delete','delete')`);
+  await rightClick();await rightClick();
+  assert.deepEqual(await evaluate('log.ops.flat()'),[false,true].map(starred=>({op:'task.update',id:'t0',starred})));
+  assert.equal(await evaluate('log.options[0].label'),'Star');
+  await evaluate(`window.decline=true;fixture.tasks[0].title='Long title '.repeat(60);fire('data')`);await settle();await rightClick();
+  assert.ok(await evaluate(`log.confirms[0].length<90 && log.ops.length===2 && !!document.querySelector('[data-id=t0]')`));
+  await evaluate('window.decline=false');await rightClick();
+  assert.deepEqual(await evaluate('log.ops.at(-1)'),[{op:'task.delete',id:'t0'}]);
+  assert.ok(await evaluate(`!document.querySelector('[data-id=t0]') && log.swipes.length===2 && log.open.length===1`));
 }
 async function keyboard(selector,key) {
   await evaluate(`(() => {
@@ -572,9 +652,10 @@ async function verify(){
     const file=path.join(profile,`add-host-${++hosts}.html`);writeFileSync(file,html);
     await call('Page.navigate',{url:pathToFileURL(file).href});
   };
+  await checkFilters();
+  await checkTaskMenu();
   await checkAddLayout({addHtml:readFileSync(process.env.NT_TEST_ADD_SOURCE??path.join(root,'dist/plugin/add.html'),'utf8'),size,loadHost,evaluate,settle});
   await checkAppearance({size,load,click,evaluate,settle,screenshot});
-  await checkFilters();
   await size(1150,760,2);await load('index','.panel');
   assert.equal(await evaluate('document.querySelector(".ranges").tagName'),'NT-SEGMENTED');
   assert.deepEqual(await evaluate('[...document.querySelectorAll(".ranges option")].map(o=>o.value)'),['all','today','week','none']);

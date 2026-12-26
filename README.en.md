@@ -11,11 +11,13 @@ When plans change, drag a task on desktop or tap a quadrant on your phone to adj
 - Clear just the folder filter with × next to the folder in the desktop toolbar or on the filter chip on phones. Compact rows wrap due dates and waiting status below the title when space is tight. Use arrow keys to change the date range or quadrant and Esc to close the Inbox or return to all quadrants.
 - The board and dialogs follow NextTodo's background, light or dark mode and accent color. Change appearance in NextTodo.
 - Use the right-hand control to see if a task is pinned or placed automatically. Dragging to another group or choosing a destination pins the task, even when you choose its automatic location. Restore automatic previews the rule-based destination and unpins the task. Pins follow the task ID across recurrences. Coordinate and Later are groupings only: they never reassign, pause or delete tasks.
-- Open the original task by its title. Use the circle to complete or reopen it. Undo ordinary completions using the bottom prompt and recurring occurrences in the task details. Waiting tasks require confirmation.
+- Close Filters and settings to apply changes. This device remembers Starred only, Show tasks finished today and Compact rows.
+- Tapping a task highlights the whole row on phones. Long-press or right-click for NextTodo’s task menu if either swipe direction is set to More on this device. Otherwise, you can star or unstar the task, or delete it after confirmation.
+- Tap a task to open its details. Use the circle to complete or reopen it. Undo ordinary completions using the bottom prompt and recurring occurrences in the task details. Waiting tasks require confirmation.
 - The plus within a quadrant adds a pinned task. On phones, look at the top of the list. To add to the Inbox, expand it and use its own plus. Choose automatic placement to preview where the star and due date put it. Tap a property row to pick a folder, date or time. A failed pin after creation does not require adding the task again.
 - Done today counts tasks finished today across all four quadrants and the Inbox, regardless of filters. Tap it to review them or open task details without changing the board. To also see completed rows on the board, enable Show tasks finished today in the filters menu.
 - Today and 7 days include overdue tasks, using the local calendar. In the Done today dialog, filtered progress is today's finished tasks divided by the total of those and the remaining tasks within the filter. Recurrences that rolled forward appear as upcoming tasks, not completed ones.
-- Paused, dropped and hidden plugin tasks are excluded. NextTodo enforces permissions and sharing. Only rules and placements are stored by the plugin.
+- Paused, dropped and hidden plugin tasks are excluded. NextTodo enforces permissions and sharing. Rules and placements sync through plugin storage. Filter preferences stay on this device.
 
 ## Settings
 

@@ -135,12 +135,15 @@ export async function checkAppearance({size,load,click,evaluate,settle,screensho
         await contrast('.add-shell .quadrant-copy > *,.placement,.selection-label,.row-action bdi');
       } else {
         assert.equal((await surface(layer)).alpha,0);
+        const edge=page==='filters'?'left':'right';
+        const action=page==='filters'?'[data-option=reset]':'#finish';
         assert.ok(await evaluate(`(() => {
-          const card=document.querySelector('nt-card'),done=document.querySelector('.dialog-actions nt-button:last-child');
-          const r=done.getBoundingClientRect();
+          const card=document.querySelector('nt-card'),button=document.querySelector('.dialog-actions nt-button${action}:only-child');
+          if (!button) return false;
+          const r=button.getBoundingClientRect();
           return getComputedStyle(document.querySelector('main')).backgroundImage==='none' &&
-            Math.abs(card.getBoundingClientRect().right-r.right)<1 && r.width<innerWidth/2 && r.height>=44;
-        })()`),'no extra glass backing; Done aligns to the right edge of the card');
+            Math.abs(card.getBoundingClientRect().${edge}-r.${edge})<1 && r.width<innerWidth/2 && r.height>=44;
+        })()`),`${page}: no extra glass backing; only ${action} aligns to the ${edge} edge of the card`);
         await contrast(page==='filters'?'#filters .link-label,#filters bdi':'#rules nt-row,#rules .placement');
         await screenshot(`${page}-glass-${dark?'dark':'light'}`);
       }
