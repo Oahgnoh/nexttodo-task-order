@@ -12,7 +12,7 @@ export type View = {
 export const hasFilters = (f: View['filter']) => !!(f.folder || f.starOnly || f.range !== 'all');
 export const sortNames = () => ({due: tr('按截止时间', 'Due date'), new: tr('按添加时间', 'Newest first'), star: tr('标星优先', 'Starred first')});
 export const allFolders = () => tr('全部文件夹', 'All folders');
-export const rootName = (b: Board) => b.data.prefs?.root_name || tr('根目录', 'Root');
+export const rootName = (b: Pick<Board, 'data'>) => b.data.prefs?.root_name || tr('根目录', 'Root');
 export const rulesLabel = () => tr('分类规则', 'Classification rules');
 export const filtersLabel = () => tr('筛选和设置', 'Filters and settings');
 export const resetLabel = () => tr('清除筛选', 'Clear filters');
@@ -67,7 +67,7 @@ export function paint(root: HTMLElement, board: Board, view: View) {
   const tools = `<div class="tools">
       ${narrow ? '' : `<button data-act="folder" aria-pressed="${!!filter.folder}" ${label(folder)}>${icon('folder')}<span>${esc(folder)}</span>${icon('down')}</button>
       <button data-act="sort" class="${filter.sort !== 'due' ? 'selected' : ''}" ${label(`${tr('排序', 'Sort')} · ${sortNames()[filter.sort]}`)}>${icon('sort')}</button>`}
-      <button class="tune" data-act="options" aria-haspopup="dialog" aria-controls="filters" ${label(filtersLabel())} aria-pressed="${filter.starOnly || compact || filter.done || (narrow && (!!filter.folder || filter.sort !== 'due'))}">${icon('tune')}</button>
+      <button class="tune" data-act="options" aria-haspopup="dialog" ${label(filtersLabel())} aria-pressed="${filter.starOnly || compact || filter.done || (narrow && (!!filter.folder || filter.sort !== 'due'))}">${icon('tune')}</button>
   </div>`;
 
   function chip(key: string, text: string) {

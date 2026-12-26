@@ -60,8 +60,11 @@ function mock() {
       close:async arg=>{if(window.closeFailures){window.closeFailures--;throw {code:'too_fast'}}log.close.push(arg)},
       toast:async text=>log.toast.push(text),confirm:async()=>true,sound:async()=>{},
       onBack:handler=>{const back=window.back=()=>{window.back=null;handler()};return ()=>{if(window.back===back)window.back=null}},
-      dialog:async(id,o)=>{log.dialogs.push([id,o]);const result=window.dialogResult??null;window.dialogResult=null;return result},pickDate:async()=>date(1),pickTime:async()=>'19:15',pickFolder:async()=>'f2'},
+      dialog:async(id,o)=>{log.dialogs.push([id,o]);
+        if(id==='filters' && window.applyOptions){const apply=window.applyOptions;window.applyOptions=null;return apply(o.args)}
+        const result=window.dialogResult??null;window.dialogResult=null;return result},pickDate:async()=>date(1),pickTime:async()=>'19:15',pickFolder:async()=>'f2'},
   };
+  if(location.pathname.endsWith('/filters.html')) nt.context.args={range:'all',folder:'',sort:'due',starOnly:false,done:false,compact:false,narrow:location.hash!=='#desktop'};
   document.addEventListener('DOMContentLoaded',()=>{
     const el=document.createElement('style');el.textContent=`
       :root { --nt-font:'Segoe UI','Microsoft YaHei UI',sans-serif;--nt-font-size:16px;--nt-space:8px;--nt-line-height:1.45;
@@ -83,8 +86,8 @@ function mock() {
       button{min-height:40px;padding:0 20px;white-space:nowrap;border-radius:var(--nt-radius-button)}
       input{min-height:48px}
        nt-card,nt-row{display:block}nt-card [slot=note]{display:block;font-size:13px}
-       #filters nt-card{background:var(--nt-group);border-radius:var(--nt-radius);box-shadow:var(--nt-card-edge)}
-       #filters nt-row+nt-row{border-top:1px solid var(--nt-outline-variant)}
+       nt-card{margin-inline:var(--nt-card-margin);background:var(--nt-group);border-radius:var(--nt-radius);box-shadow:var(--nt-card-edge)}
+       nt-row+nt-row{border-top:1px solid var(--nt-outline-variant)}
     `;document.head.prepend(el);
   });
 }
@@ -117,8 +120,8 @@ async function settle() {
 async function size(width,height,scale=1) {
   await call('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:scale,mobile:width<760});await settle();
 }
-async function load(name,selector){
-  const url=pathToFileURL(path.join(root,'dist/plugin/'+name+'.html')).href;
+async function load(name,selector,fragment=''){
+  const url=pathToFileURL(path.join(root,'dist/plugin/'+name+'.html')).href+fragment;
   await call('Page.navigate',{url});
   for(let i=0;i<100;i++) {
     if(await evaluate(`location.href===${JSON.stringify(url)}&&!!document.querySelector(${JSON.stringify(selector)})`).catch(()=>false)){await settle();return}
@@ -138,10 +141,13 @@ async function selectRange(value){
 }
 const option=key=>`#filters [data-option="${key}"]`;
 async function toggleOption(key){
-  await click('.tune');await clickNative(`${option(key)} nt-switch`,'button');await click(option('close'));
+  await evaluate(`window.applyOptions=o=>({...o,${key}:!o.${key}})`);await click('.tune');
 }
 async function checkFilters(){
   await size(375,680);await load('index','.panel');await click('.tray-btn');await click('.tune');
+  assert.deepEqual(await evaluate('log.dialogs.at(-1)'),['filters',{title:'筛选和设置',args:{range:'all',folder:'',sort:'due',starOnly:false,done:false,compact:false,narrow:true}}]);
+  assert.ok(await evaluate(`!document.querySelector('#filters') && !!document.querySelector('.tray')`));
+  await load('filters',option('close'));
   const links=`[...document.querySelectorAll('#filters nt-row[clickable][chevron]')].map(el=>el.dataset.option)`;
   const values=`[...document.querySelectorAll('#filters bdi')].map(el=>el.textContent)`;
   assert.deepEqual(await evaluate(links),['folder','sort','rules']);
@@ -154,25 +160,33 @@ async function checkFilters(){
   assert.deepEqual(await evaluate(values),['全部文件夹','标星优先']);
   await clickNative(`${option('done')} nt-switch`,'button');await click(option('compact'));
   assert.deepEqual(await evaluate(`[...document.querySelectorAll('#filters nt-switch[checked]')].map(b=>b.parentElement.dataset.option)`),['done','compact']);
+  await evaluate('window.closeFailures=1');await click(option('rules'));
+  assert.ok(await evaluate(`!document.querySelector('#filters').inert && log.toast.length===1`));
   await click(option('rules'));
-  assert.deepEqual(await evaluate('log.dialogs.at(-1)'),['rules',{title:'分类规则'}]);
-  await keyboard(option('sort'),'Escape');
-  assert.ok(await evaluate(`!document.querySelector('#filters').open && !!document.querySelector('.tray') && document.activeElement.matches('.tune')`));
+  const rules=await evaluate('log.close.at(-1)');
+  assert.deepEqual(rules,{range:'all',folder:'',sort:'star',starOnly:false,done:true,compact:true,rules:true});
+  await load('index','.panel');await evaluate(`window.dialogResult=${JSON.stringify(rules)}`);await click('.tune');
+  assert.deepEqual(await evaluate('log.dialogs.map(([id])=>id)'),['filters','rules']);
+  assert.ok(await evaluate(`document.querySelector('#app').classList.contains('compact')`));
+  await load('filters',option('folder'));
   await evaluate(`fixture.tasks=[];fixture.folders[0].name='<b>Long folder</b>'.repeat(20);fire('data');log.choose.push(fixture.folders[0].id)`);
-  await click('.tune');await click(option('folder'));
+  await click(option('folder'));assert.deepEqual(await evaluate('log.pick'),['folder','all']);
+  await evaluate(`log.choose.push('star')`);await click(option('sort'));
   await size(320,290);await evaluate(`document.body.style.fontSize='20px';nt.context.language='en';nt.context.theme.dark=true;fire('context')`);await settle();
   const short=await evaluate(`(() => {
-    const dlg=document.querySelector('#filters'),s=dlg.querySelector('section'),folder=s.querySelector('bdi');
-    return {open:dlg.open,folder:!folder.children.length && folder.title===fixture.folders[0].name && folder.scrollWidth>folder.clientWidth,
-      scroll:s.scrollWidth<=s.clientWidth && s.scrollHeight>s.clientHeight, sort:s.querySelector('[data-option=sort] bdi').textContent,
+    const s=document.querySelector('#filters'),folder=s.querySelector('bdi');
+    return {native:!document.querySelector('dialog,header'),folder:!folder.children.length && folder.title===fixture.folders[0].name && folder.scrollWidth>folder.clientWidth,
+      scroll:s.scrollWidth<=s.clientWidth && s.clientHeight>innerHeight, sort:s.querySelector('[data-option=sort] bdi').textContent,
       fits:[...s.querySelectorAll('nt-row')].every(row=>row.shadowRoot.querySelector('.row').scrollWidth<=row.clientWidth+1)};
   })()`);
-  assert.deepEqual(short,{open:true,folder:true,scroll:true,sort:'Starred first',fits:true});
+  assert.deepEqual(short,{native:true,folder:true,scroll:true,sort:'Starred first',fits:true});
   await screenshot('filters-short');
-  await evaluate(`{const s=document.querySelector('#filters section');s.scrollTop=s.scrollHeight}`);
-  assert.ok(await evaluate(`document.querySelector('#filters header').getBoundingClientRect().top>=0 && document.querySelector('#filters [data-option=reset]').getBoundingClientRect().bottom<=innerHeight`));
-  await size(1024,700);assert.deepEqual(await evaluate(links),['rules']);
-  await evaluate('window.back()');assert.ok(await evaluate(`!document.querySelector('#filters').open && document.activeElement.matches('.tune')`));
+  await evaluate('scrollTo(0,document.documentElement.scrollHeight)');await click(option('reset'));
+  assert.deepEqual(await evaluate('log.close.at(-1)'),{range:'all',folder:'',sort:'star',starOnly:false,done:false,compact:false});
+  await size(390,640);await load('index','.panel');await load('filters',option('close'),'#desktop');
+  assert.deepEqual(await evaluate(links),['rules']);
+  await click(option('starOnly'));await click(option('close'));
+  assert.ok(await evaluate(`log.close.at(-1).starOnly && !log.close.at(-1).rules`));
 }
 async function keyboard(selector,key) {
   await evaluate(`(() => {
@@ -336,10 +350,8 @@ async function checkDailyList() {
     })()`));
   }
   await screenshot('empty-filter');
-  await click('.tune');
-  assert.equal(await evaluate(`document.querySelector('#filters [data-option=reset]').textContent`),'清除筛选');
-  await click(option('reset'));
-  assert.ok(await evaluate(`!document.querySelector('#filters').open && document.querySelector('.ranges').getAttribute('value')==='all'`));
+  await evaluate(`window.applyOptions=o=>({...o,range:'all',folder:'',starOnly:false})`);await click('.tune');
+  assert.ok(await evaluate(`!log.dialogs.at(-1)[1].args.narrow && document.querySelector('.ranges').getAttribute('value')==='all'`));
   assert.equal(await evaluate(`document.querySelector('.progress strong').textContent`),'1');
   assert.ok(await evaluate(`document.querySelector('.tray .done') && !document.querySelector('.filtered')`));
   await toggleOption('done');await selectRange('none');
@@ -491,11 +503,13 @@ async function checkDeferredSettings() {
 }
 async function checkNativeSettings() {
   await size(320,400);await load('settings','#urgent-days');
-  for (const [w,h,lang,dark,glass] of [[320,400,'zh',true,true],[940,720,'en',false,false]]) {
+  for (const [w,h,lang,dark,glass] of [[320,400,'zh',true,true],[375,520,'en',false,true],[940,720,'en',false,false]]) {
     await size(w,h);await evaluate(`nt.context.language='${lang}';nt.context.theme.dark=${dark};nt.context.theme.base='${glass?'glass':'default'}';fire('context')`);await settle();
     const state=await evaluate(`(() => {const days=document.querySelector('#urgent-days'),target=document.querySelector('#undated-placement'),
       selected=target.shadowRoot.querySelector('[aria-pressed=true]');return {tags:[days.tagName,target.tagName,document.querySelector('#finish').tagName],
-        fits:document.documentElement.scrollWidth<=innerWidth && [...target.shadowRoot.querySelectorAll('button')].every(b=>b.scrollWidth<=b.clientWidth+1),
+        fits:document.documentElement.scrollWidth<=innerWidth && [...target.shadowRoot.querySelectorAll('button')].every(b=>b.scrollWidth<=b.clientWidth+1)
+          && (innerWidth>420 || target.getBoundingClientRect().top>=target.previousElementSibling.getBoundingClientRect().bottom)
+          && Math.abs(document.querySelector('#finish').getBoundingClientRect().right-document.querySelector('nt-card').getBoundingClientRect().right)<1,
         options:[...target.querySelectorAll('option')].map(o=>o.textContent),color:getComputedStyle(selected).backgroundColor,glass:document.documentElement.hasAttribute('data-glass')};})()`);
     assert.deepEqual(state,{tags:['NT-STEPPER','NT-SEGMENTED','NT-BUTTON'],fits:true,options:lang==='zh'?['待分配','暂时搁置']:['Inbox','Later'],color:dark?'rgb(40, 61, 98)':'rgb(217, 242, 233)',glass});
     await screenshot(dark?'rules-narrow-dark':'rules-wide');
@@ -517,6 +531,7 @@ async function verify(){
   assert.deepEqual(page.title,plugin.name);
   assert.equal(page.icon,plugin.icon);
   assert.deepEqual(plugin.dialogs.find(d=>d.id==='finished'),{id:'finished',file:'finished.html'});
+  assert.deepEqual(plugin.dialogs.find(d=>d.id==='filters'),{id:'filters',file:'filters.html'});
   const endpoint=path.join(profile,'DevToolsActivePort');
   for(let i=0;i<150 && !existsSync(endpoint);i++) { if(proc.exitCode!=null) throw Error('Renderer exit '+proc.exitCode);await wait(80); }
   const port=Number(readFileSync(endpoint,'utf8').split('\n')[0]);
@@ -575,10 +590,7 @@ async function verify(){
   await keyboard('.tile[aria-pressed=true]','ArrowDown');
   assert.equal(await evaluate('document.activeElement.dataset.q'),'2');
   await keyboard('.tile[aria-pressed=true]','Home');
-  await evaluate(`log.choose.push('f1')`);await click('.tune');await click(option('folder'));
-  assert.deepEqual(await evaluate('log.pick'),['folder','all']);
-  assert.equal(await evaluate(`document.querySelector('#filters [data-option=folder] bdi').textContent`),'设计项目');
-  await click(option('starOnly'));await click(option('close'));
+  await evaluate(`window.applyOptions=o=>({...o,folder:'f1',starOnly:true})`);await click('.tune');
   assert.equal(await evaluate('document.querySelectorAll(".chip").length'),2);
   await click('.clear-star');
   assert.deepEqual(await evaluate(`[...document.querySelectorAll('.row')].map(el=>el.dataset.id)`),['t0']);

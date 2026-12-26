@@ -13,21 +13,22 @@ let failure: 'save' | 'close' | undefined;
 function draw() {
   const focus = document.activeElement;
   const title = tr('自动分类', 'Automatic placement');
+  const dialog = nt.context.place === 'dialog';
   root.innerHTML = `<nt-card label="${title}">
     <nt-row>${tr('重要事项', 'Important tasks')}<span slot="end">${tr('已标星', 'Starred')}</span></nt-row>
     <nt-row>${tr('紧急范围', 'Urgent window')}
       <span slot="sub" id="window-text"></span>
       <nt-stepper slot="end" id="urgent-days" min="1" max="30" step="1" value="${current.days}" aria-label="${tr('紧急范围（天）', 'Urgent window (days)')}"></nt-stepper>
     </nt-row>
-    <nt-row>${tr('无星标、无截止日期', 'Unstarred and undated')}
-      <nt-segmented slot="end" id="undated-placement" role="group" aria-label="${tr('无星标、无截止日期的去向', 'Placement for unstarred and undated tasks')}" value="${current.undatedInbox ? 'inbox' : 'later'}">
+    <nt-row>${dialog ? '<div class="placement">' : ''}<span>${tr('无星标、无截止日期', 'Unstarred and undated')}</span>
+      <nt-segmented ${dialog ? '' : 'slot="end"'} id="undated-placement" role="group" aria-label="${tr('无星标、无截止日期的去向', 'Placement for unstarred and undated tasks')}" value="${current.undatedInbox ? 'inbox' : 'later'}">
         <option value="inbox">${tr('待分配', 'Inbox')}</option><option value="later">${tr('暂时搁置', 'Later')}</option>
-      </nt-segmented>
+      </nt-segmented>${dialog ? '</div>' : ''}
     </nt-row>
     <span slot="note">${tr('手动指定的象限不受这些规则影响。点事项右侧的图标，选择「恢复自动分类」即可重新按规则分配。', 'Manual placements take priority. Use the control on the right of a task to return it to automatic placement.')}</span>
   </nt-card>
   <div id="notice" role="alert"></div>
-  ${nt.context.place === 'dialog' ? '<nt-button id="finish"></nt-button>' : ''}`;
+  ${dialog ? '<footer class="dialog-actions"><nt-button id="finish"></nt-button></footer>' : ''}`;
   update();
   if (focus?.id) document.getElementById(focus.id)?.focus({preventScroll:true});
 }

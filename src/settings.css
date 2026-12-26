@@ -1,8 +1,11 @@
-@import './surfaces.css';
+@import './dialog-options.css';
 
 #rules {color:var(--nt-text); padding-block:var(--nt-space,8px)}
-:root[data-dialog] #rules {padding-bottom:max(var(--nt-space,8px),env(safe-area-inset-bottom))}
 #undated-placement {inline-size:min(180px, 55vw)}
+#rules .placement {display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px 12px}
+#rules .placement #undated-placement {inline-size:min(180px,100%)}
+@media (max-width:420px) {
+  #rules .placement #undated-placement {inline-size:100%}
+}
 #rules [inert] {opacity:.45}
 #notice:not(:empty) {display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; margin:12px var(--nt-card-margin,12px) 0; color:var(--nt-error); font-size:.9em}
-#finish {display:block; margin:16px var(--nt-card-margin,12px) 0; text-align:center}

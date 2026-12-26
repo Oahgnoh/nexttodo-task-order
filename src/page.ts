@@ -2,10 +2,9 @@ import { assign, collapsedLimit, group, isDone, localDay, overviewLimit, type It
 import { localize, navigateChoices, problem, quadrantNames, tr } from './shared';
 import { keyFor, markDone, paths, readBoard, setPin } from './store';
 import { createPicker } from './picker';
-import { createFilters } from './filters';
+import { chooseFolder, chooseSort, readOptions } from './filter-options';
 import { openFinished } from './finished';
-import { addLabel, allFolders, clearDueCache, paint,
-  rootName, rulesLabel, sortNames, type Board, type View } from './view';
+import { addLabel, clearDueCache, filtersLabel, paint, rulesLabel, type Board, type View } from './view';
 import './page.css';
 
 const root = document.querySelector<HTMLElement>('#app')!;
@@ -28,7 +27,6 @@ const picker = createPicker((id, q) => {
   const task = board?.data.tasks.find(t => t.id === id);
   if (task) void run(() => move(task, q));
 });
-const filters = createFilters(view, (at, which) => void run(() => menu(at, which)));
 
 // Renders replace the board. Keep the same control focused, never the next task's checkbox.
 function focusTarget() {
@@ -68,7 +66,6 @@ function draw() {
   paint(root, board, view);
   if (view.narrow) shrinkTiles();
   picker.sync(board);
-  filters.sync(board);
   if (target) {
     const next = root.querySelector<HTMLElement>(target) ?? root.querySelector<HTMLElement>('.tile[aria-pressed=true]');
     next?.focus({ preventScroll:true });
@@ -114,7 +111,6 @@ async function drain() {
         if (dirty) continue;
         board = undefined;
         picker.close();
-        filters.close();
         dragging = undefined;
         clearHighlight();
         dismiss();
@@ -337,27 +333,24 @@ function resetFilters() {
   Object.assign(view.filter, { range: 'all', folder: '', starOnly: false });
 }
 
-type Choice = {value: string; label: string};
-const choice = (value: string, label: string): Choice => ({ value, label });
 async function menu(at: HTMLElement, which: string) {
   if (!board) return;
-  const f = view.filter;
-  const pick = (items: Choice[], value?: string) => nt.ui.choose(items, { at, value });
-  if (which === 'options') return filters.open(board);
-  if (which === 'rules') {
-    await nt.ui.dialog('rules', {title: rulesLabel()});
-    await refresh();
-  } else if (which === 'folder') {
-    const opts = [choice('all', allFolders()), choice('root', rootName(board)),
-      ...Array.from(paths(board.data), ([id, name]) => choice(id, name))];
-    const folder = await pick(opts, f.folder || 'all');
-    if (folder !== null) f.folder = folder === 'all' ? '' : folder;
-  } else if (which === 'sort') {
-    const value = await pick(Object.entries(sortNames()).map(([k, v]) => choice(k, v)), f.sort);
-    if (value === 'new' || value === 'star' || value === 'due') f.sort = value;
-  } else if (which === 'starOnly' || which === 'done') f[which] = !f[which];
-  else if (which === 'compact') view.compact = !view.compact;
-  else if (which === 'reset') { resetFilters(); filters.close(); }
+  if (which === 'options') {
+    const result = await nt.ui.dialog('filters', {title:filtersLabel(), args:{...view.filter, compact:view.compact, narrow:view.narrow}});
+    if (!result || typeof result !== 'object' || Array.isArray(result) || !board) return;
+    const options = readOptions(result);
+    if (!options) return;
+    const {compact, ...filter} = options;
+    if (filter.folder && filter.folder !== 'root' && !paths(board.data).has(filter.folder)) filter.folder = '';
+    view.filter = filter;
+    view.compact = compact;
+    // Only the page can start the next dialog after the filter frame closes.
+    if (result.rules === true) {
+      await nt.ui.dialog('rules', {title:rulesLabel()});
+      return refresh();
+    }
+  } else if (which === 'folder') await chooseFolder(at, view.filter, board.data);
+  else if (which === 'sort') await chooseSort(at, view.filter);
   draw();
 }
 

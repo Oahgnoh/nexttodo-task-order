@@ -1,0 +1,11 @@
+@import './quadrants.css';
+@import './dialog-options.css';
+
+#filters {-webkit-tap-highlight-color:transparent}
+#filters nt-card {display:block; margin:0 var(--nt-card-margin,14px) 12px}
+#filters nt-row {cursor:pointer; touch-action:manipulation}
+#filters .link-label {display:flex; align-items:center; gap:10px; font-weight:500}
+#filters .link-label .io {color:var(--nt-primary)}
+#filters bdi {min-width:0; max-width:50%; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; font-size:.9em; color:var(--nt-text-variant)}
+#filters nt-switch {flex:none}
+#filters [data-option=reset] {margin-inline-end:auto}

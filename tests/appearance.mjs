@@ -46,10 +46,11 @@ function minContrast(selector) {
   const matches=document.querySelectorAll(selector);
   if (!matches.length) throw Error('No text for contrast check: '+selector);
   return Math.min(...Array.from(matches,el=>{
-    const dialog=el.closest('dialog,.add-shell');
+    const dialog=el.closest('dialog,.add-shell,#filters,#rules');
     const css=getComputedStyle(dialog);
-    paint(css.backgroundColor);paint(css.getPropertyValue('--nt-surface-high'));
-    const card=el.closest('.quadrant-card');
+    if(dialog.matches('#filters,#rules')) paint(css.getPropertyValue('--nt-surface'));
+    else {paint(css.backgroundColor);paint(css.getPropertyValue('--nt-surface-high'))}
+    const card=el.closest('.quadrant-card,nt-card');
     if(card) paint(getComputedStyle(card).backgroundColor);
     const bg=light();paint(getComputedStyle(el).color);const fg=light();
     return (Math.max(fg,bg)+.05)/(Math.min(fg,bg)+.05);
@@ -91,15 +92,14 @@ export async function checkAppearance({size,load,click,evaluate,settle,screensho
   assert.equal(await evaluate('document.querySelector("#assign section").scrollTop'),0);
   assert.ok(await evaluate(`(() => {const r=document.querySelector('#assign .close').getBoundingClientRect();return r.top>=0&&r.bottom<=innerHeight+1})()`));
   await click('#assign .close');await size(390,740);
-  await click('.tune');
-  for (const dark of [true,false]) {
-    await theme(dark);
-    const filters=await surface('#filters');
-    assert.ok(filters.fits && filters.alpha===255 && !filters.bottomRadius);
-    await contrast('#filters-label,#filters .link-label,#filters bdi');
-    await screenshot(dark?'filters-glass-dark':'filters-glass-light');
+  await click('.tray-btn');
+  for (const w of [390,320]) {
+    await size(w,740);
+    const gaps=await evaluate(`(() => {const rect=s=>document.querySelector(s).getBoundingClientRect();
+      return [rect('.tiles').top-rect('.tray').bottom,rect('.board').top-rect('.tiles').bottom]})()`);
+    assert.deepEqual(gaps,[6,6]);
   }
-  await click('#filters [data-option=close]');
+  await click('.tray-btn');
   await size(320,640);await evaluate(`document.body.style.fontSize='20px';nt.context.language='en';fire('context')`);await settle();
   const clipped=await evaluate(`[...document.querySelectorAll('.top,.controls button,.ranges,.tile,.tile .title')]
     .filter(el=>el.clientWidth+1<el.scrollWidth).map(el=>el.className+': '+el.textContent.trim())`);
@@ -123,12 +123,24 @@ export async function checkAppearance({size,load,click,evaluate,settle,screensho
   assert.ok(await evaluate(`(() => {const section=document.querySelector('#assign section');section.scrollTop=section.scrollHeight;
     const b=document.querySelector('#assign button[data-q="4"]'),r=b.getBoundingClientRect();return b.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));})()`));
   await size(320,600);
-  for (const [page,target,layer] of [['add','#task-title','.add-shell'],['settings','#urgent-days','#rules']]) {
+  for (const [page,target,layer] of [['add','#task-title','.add-shell'],['filters','nt-switch','#filters'],['settings','#urgent-days','#rules']]) {
     await load(page,target);
     for (const dark of [true,false]) {
       await theme(dark);
-      assert.equal((await surface(layer)).alpha,255);
-      if(page==='add') await contrast('.add-shell .quadrant-copy > *,.placement,.selection-label,.row-action bdi');
+      if(page==='add') {
+        assert.equal((await surface(layer)).alpha,255);
+        await contrast('.add-shell .quadrant-copy > *,.placement,.selection-label,.row-action bdi');
+      } else {
+        assert.equal((await surface(layer)).alpha,0);
+        assert.ok(await evaluate(`(() => {
+          const card=document.querySelector('nt-card'),done=document.querySelector('.dialog-actions nt-button:last-child');
+          const r=done.getBoundingClientRect();
+          return getComputedStyle(document.querySelector('main')).backgroundImage==='none' &&
+            Math.abs(card.getBoundingClientRect().right-r.right)<1 && r.width<innerWidth/2 && r.height>=44;
+        })()`),'no extra glass backing; Done aligns to the right edge of the card');
+        await contrast(page==='filters'?'#filters .link-label,#filters bdi':'#rules nt-row,#rules .placement');
+        await screenshot(`${page}-glass-${dark?'dark':'light'}`);
+      }
       assert.ok(await evaluate(`document.documentElement.scrollWidth<=innerWidth`));
     }
     await screenshot('glass-'+page);

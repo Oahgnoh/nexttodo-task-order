@@ -1,0 +1,11 @@
+/* NextTodo measures the frame's natural height and owns the glass, title and scrolling. */
+body {margin:0}
+:root[data-dialog] :is(#rules,#filters) {
+  display:flow-root; box-sizing:border-box; color:var(--nt-text); background:transparent;
+  padding-block:var(--nt-space,8px) max(16px,env(safe-area-inset-bottom)); overflow-wrap:anywhere;
+}
+.dialog-actions {
+  display:flex; align-items:center; justify-content:flex-end; flex-wrap:wrap; gap:8px;
+  margin:16px max(12px,var(--nt-card-margin,16px)) 0;
+}
+.dialog-actions nt-button {min-height:44px}

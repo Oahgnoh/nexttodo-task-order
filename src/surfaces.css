@@ -10,5 +10,5 @@
   --veil:var(--nt-surface-high,var(--nt-surface));
   --sheet-radius:min(32px,calc(var(--nt-radius,24px) + 4px));
 }
-/* The app supplies the surrounding dialog, including the title and outer corners. */
-:root[data-glass][data-dialog] :is(.add-shell,#rules) {background:var(--raised)}
+/* Native cards sit directly on the host dialog's glass. Only the custom add form needs a backing. */
+:root[data-glass][data-dialog] .add-shell {background:var(--raised)}

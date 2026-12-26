@@ -158,19 +158,19 @@
 
 /* The same chooser sits within thumb reach on phones and in the center on wide screens. */
 html:has(dialog[open]) {overflow:hidden}
-:is(#assign,#filters),:is(#assign,#filters) * {box-sizing:border-box}
-:is(#assign,#filters) {
+#assign,#assign * {box-sizing:border-box}
+#assign {
   position:fixed; inset:0; margin:auto; padding:0; width:min(430px,100%); max-width:100%; max-height:95%;
   border:0; border-radius:var(--sheet-radius); background:var(--raised); overflow:hidden;
   font:inherit; overscroll-behavior:contain; box-shadow:var(--nt-card-edge);
 }
-:is(#assign,#filters)::backdrop {background:color-mix(in srgb,var(--nt-outline) 22%,transparent); -webkit-backdrop-filter:brightness(.72); backdrop-filter:brightness(.72)}
+#assign::backdrop {background:color-mix(in srgb,var(--nt-outline) 22%,transparent); -webkit-backdrop-filter:brightness(.72); backdrop-filter:brightness(.72)}
 @media not (prefers-reduced-transparency:reduce) {
-  :is(#assign,#filters)::backdrop {-webkit-backdrop-filter:brightness(.72) blur(4px); backdrop-filter:brightness(.72) blur(4px)}
+  #assign::backdrop {-webkit-backdrop-filter:brightness(.72) blur(4px); backdrop-filter:brightness(.72) blur(4px)}
 }
-.narrow ~ :is(#assign,#filters) {margin:auto auto 0; border-radius:var(--sheet-radius) var(--sheet-radius) 0 0}
-:is(#assign,#filters) section {max-height:94vh; max-height:94dvh; overflow:auto; overscroll-behavior:contain; padding:14px clamp(12px,4vw,20px) 20px}
-.narrow ~ :is(#assign,#filters) section {padding-bottom:calc(16px + env(safe-area-inset-bottom))}
+.narrow ~ #assign {margin:auto auto 0; border-radius:var(--sheet-radius) var(--sheet-radius) 0 0}
+#assign section {max-height:94vh; max-height:94dvh; overflow:auto; overscroll-behavior:contain; padding:14px clamp(12px,4vw,20px) 20px}
+.narrow ~ #assign section {padding-bottom:calc(16px + env(safe-area-inset-bottom))}
 #assign header {display:flex; align-items:flex-start; gap:8px; margin-bottom:15px}
 #assign header div {flex:1; min-width:0; padding-top:3px}
 #assign-label {display:block; font-size:.82em; font-weight:500; color:var(--muted); margin-bottom:4px}
@@ -182,19 +182,8 @@ html:has(dialog[open]) {overflow:hidden}
 #assign .close {display:grid; flex:none; place-items:center; width:44px; height:44px; padding:0; margin-right:-4px; border-radius:50%; background:none; color:var(--muted); box-shadow:none}
 #assign .close:is(:hover,:active) {background:var(--nt-press)}
 
-#filters {color:var(--nt-text); background:var(--backing); -webkit-tap-highlight-color:transparent}
-#filters section {padding:0 0 12px; scroll-padding-top:60px; overflow-wrap:anywhere}
-#filters header {display:flex; align-items:center; justify-content:space-between; gap:8px; position:sticky; top:0; z-index:1; padding:8px 4px 8px calc(var(--nt-card-margin,14px) + 4px); background:var(--backing)}
-#filters header strong {font-weight:600; font-size:1.06em}
-#filters nt-card {display:block; margin:0 var(--nt-card-margin,14px) 12px}
-#filters nt-row {cursor:pointer; touch-action:manipulation}
-#filters .link-label {display:flex; align-items:center; gap:10px; font-weight:500}
-#filters .link-label .io {color:var(--nt-primary)}
-#filters bdi {min-width:0; max-width:54%; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; font-size:.9em; color:var(--nt-text-variant)}
-#filters nt-switch, #filters header nt-button {flex:none}
-#filters [data-option=reset] {display:flex; margin-inline:var(--nt-card-margin,14px)}
-
 /* Phone: keep the four switches visible, with one list below the selection. */
+#app.narrow .tray, #app.narrow .tiles {margin-bottom:6px}
 .narrow .controls {display:grid; grid-template-columns:minmax(0,1fr); gap:4px; padding:2px 0 4px; container:actions / inline-size}
 .narrow .top {gap:6px}
 #app.narrow .progress {padding:0; margin-right:auto; gap:6px}
@@ -212,7 +201,7 @@ html:has(dialog[open]) {overflow:hidden}
   .narrow .ranges {zoom:.85}
 }
 .tiles {--pad:5px; --inner:max(0px,calc(var(--radius) - var(--pad))); display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:4px; margin-bottom:12px; padding:var(--pad); container:switches / inline-size}
-#app.narrow .tiles:not(.stuck) {--pad:3px; row-gap:3px; margin-bottom:6px}
+#app.narrow .tiles:not(.stuck) {--pad:3px; row-gap:3px}
 #app .tile {min-height:44px; justify-content:flex-start; gap:7px; padding:4px 9px; border-radius:var(--nt-radius-small,10px); white-space:nowrap}
 .tile .glyph {width:20px; height:20px; border:0; background:transparent}
 .tile .glyph .io {width:18px; height:18px}
