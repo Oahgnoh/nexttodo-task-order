@@ -233,6 +233,45 @@ async function checkDisplayLatency(){
   assert.ok(await evaluate(`!!document.querySelector('.tiles')`));
   await size(980,740);await evaluate('readCount=0');await wait(550);
   assert.equal(await evaluate('readCount'),0);
+
+  // NextTodo isolates plugin frames: device writes don't notify peers, but
+  // nt.storage writes make the host fire `data` for every foreground frame.
+  // Wire both stores to the same host, without a channel or synthetic focus.
+  const wired=isolated.replace('nt.device.storage=parent.nt.device.storage',
+    'nt.device.storage=parent.nt.device.storage;nt.storage=parent.nt.storage;nt.id=()=>parent.nt.id()');
+  for (const width of [980,390]) {
+    await size(width,740);await load('index','#app .panel',`?display-host-${width}`);
+    await evaluate(`new Promise(resolve=>{const f=window.settingsFrame=document.createElement('iframe');
+      f.hidden=true;f.onload=()=>resolve(true);f.srcdoc=${JSON.stringify(wired)};document.body.append(f)})`);
+    await evaluate(`window.notifications=[];window.settingsRoot=settingsFrame.contentDocument;
+      window.sendChange=nt.storage.set;nt.storage.set=async(k,v)=>{
+        if(window.rejectNotice)throw {code:'too_fast'};
+        notifications.push([k,v]);return sendChange(k,v)};
+      window.pressSwitch=key=>settingsRoot.querySelector('#option-'+key).shadowRoot.querySelector('button').click();
+      const tasks=nt.data;let resume;const barrier=new Promise(r=>{resume=r});window.resumeTasks=resume;
+      nt.data=async()=>{await barrier;return tasks()}`);
+    const cases=[['compact','#app.compact'],['starOnly','.clear-star'],['done','.row.done']];
+    if(width===390)cases.push(['grid','#app.tiled']);
+    for(const [key,selector] of cases) for(const on of key==='grid'?[false,true]:[true,false]) {
+      const state=await evaluate(`(async()=>{
+        const start=performance.now();pressSwitch('${key}');
+        await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
+        return {saved:local.get('board-filters').${key},painted:!!document.querySelector('${selector}'),ms:Math.round(performance.now()-start)};
+      })()`);
+      assert.ok(state.saved===on && state.painted===on,`${width}px ${key}=${on} without focus or task data: ${JSON.stringify(state)}`);
+    }
+    const signals=await evaluate('notifications');
+    assert.equal(signals.length,cases.length*2);
+    assert.ok(signals.every(([key,value])=>key==='board-display-revision' && typeof value==='string'));
+    assert.equal(new Set(signals.map(([,v])=>v)).size,signals.length);
+    await evaluate(`window.rejectNotice=true;pressSwitch('compact')`);await settle();
+    assert.ok(await evaluate(`local.get('board-filters').compact && !!settingsRoot.querySelector('#retry-save')`));
+    await evaluate(`window.rejectNotice=false;
+      nt.device.storage.set=async()=>{throw Error('retry must not rewrite saved switches')};settingsRoot.querySelector('#retry-save').shadowRoot.querySelector('button').click()`);
+    await settle();assert.ok(await evaluate(`!settingsRoot.querySelector('#retry-save') && !!document.querySelector('#app.compact')`));
+    await evaluate(`resumeTasks();settingsFrame.remove()`);
+    console.log(`PASS: ${width}px isolated settings, ${cases.length} switches both ways within two frames without board input, notification retry`);
+  }
 }
 async function checkDisplaySettings(){
   await size(320,640);await load('settings','#option-grid');

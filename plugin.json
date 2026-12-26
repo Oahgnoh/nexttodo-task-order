@@ -2,7 +2,7 @@
   "name": {"zh": "事序（四象限）", "en": "Task Order (Quadrants)"},
   "description": {"zh": "按标星和截止日期自动将事项分到四象限，可手动调整优先级，查看今日完成进度。", "en": "Group tasks into four quadrants by star and due date, adjust priorities manually, and track today's progress."},
   "author": {"name": "Oahgnoh", "url": "https://github.com/Oahgnoh"},
-  "version": "0.3.28",
+  "version": "0.3.29",
   "api": "1.6",
   "categories": ["view", "focus"],
   "icon": "icon.svg",

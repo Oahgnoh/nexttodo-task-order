@@ -13,10 +13,11 @@ let current: Rules;
 let saved: Rules;
 let preferences: Preferences;
 let savedPreferences: Preferences;
+let noticePending = false;
 let timer: number | undefined;
 let saving = false;
 let finishing = false;
-let failure: 'save' | 'close' | undefined;
+let failure: 'save' | 'notify' | 'close' | undefined;
 
 const toggle = (key: Switch, label: string, note = '') => `<nt-row data-option="${key}">${label}${note ? `<span slot="sub">${note}</span>` : ''}
   <nt-switch id="option-${key}" slot="end" aria-label="${label}"></nt-switch></nt-row>`;
@@ -75,13 +76,25 @@ function update() {
   }
   root.querySelector('#notice')!.innerHTML = failure === 'save'
     ? `<span>${tr('部分设置尚未保存。', 'Some settings were not saved.')}</span><nt-button variant="text" id="retry-save">${tr('重试保存', 'Retry save')}</nt-button>`
+    : failure === 'notify'
+      ? `<span>${tr('设置已保存在本机，但未能通知看板刷新。', 'Settings saved locally, but the board could not be notified.')}</span><nt-button variant="text" id="retry-save">${tr('重试刷新', 'Retry refresh')}</nt-button>`
     : failure === 'close' ? tr('设置已保存，请再点「完成」关闭窗口。', 'Settings saved. Tap Done again to close.') : '';
 }
 
-async function saveDisplay(display: Preferences) {
-  await nt.device.storage.set(optionsKey, {range:'all', folder:'', sort:'due', ...display});
-  // Notify on local commit, without waiting for the synced classification rules.
-  try { changes?.postMessage('changed'); } catch { /* The frame may already be closing. */ }
+const displayChanged = () => switches.some(key => preferences[key] !== savedPreferences[key]);
+
+async function saveDisplay(display: Preferences, changed: boolean) {
+  if (changed) {
+    await nt.device.storage.set(optionsKey, {range:'all', folder:'', sort:'due', ...display});
+    savedPreferences = display;
+    noticePending = true;
+    try { changes?.postMessage('changed'); } catch { /* Isolated frames rely on the host. */ }
+  }
+  // Device writes don't fire `data`, and sandboxed pages can't share a channel.
+  // Commit only an opaque revision after the local write. Like a rules change,
+  // this wakes the board, which reads its own device's switches before rendering.
+  await nt.storage.set('board-display-revision', nt.id());
+  noticePending = false;
 }
 
 async function save() {
@@ -91,22 +104,21 @@ async function save() {
   try {
     while (true) {
       const rulesChanged = current.days !== saved.days || current.undatedInbox !== saved.undatedInbox;
-      const displayChanged = switches.some(key => preferences[key] !== savedPreferences[key]);
-      if (!rulesChanged && !displayChanged) break;
+      const localChanged = displayChanged();
+      if (!rulesChanged && !localChanged && !noticePending) break;
       const draft = current, display = preferences;
       // A failed device write must not discard or repeat a successful synced rule change.
       const [rulesResult, displayResult] = await Promise.allSettled([
         rulesChanged ? nt.storage.set(ruleKey, draft) : undefined,
-        displayChanged ? saveDisplay(display) : undefined,
+        localChanged || noticePending ? saveDisplay(display, localChanged) : undefined,
       ]);
       if (rulesResult.status === 'fulfilled') {
         saved = draft;
         if (rulesChanged) void refreshCard();
       }
-      if (displayResult.status === 'fulfilled') savedPreferences = display;
       if (draft !== current || display !== preferences) continue;
       if (rulesResult.status === 'rejected' || displayResult.status === 'rejected') {
-        failure = 'save';
+        failure = rulesResult.status === 'fulfilled' && noticePending && !displayChanged() ? 'notify' : 'save';
         finishing = false;
         update();
         return;
