@@ -4,6 +4,13 @@ import { allFolders, rootName, sortNames, type Board, type View } from './view';
 type Filter = View['filter'];
 export const optionsKey = 'board-filters';
 
+// Only an invalidation hint, never task data or settings. Isolated WebViews may
+// not share a channel; the host lifecycle and device storage remain authoritative.
+export function displayChannel() {
+  try { return new BroadcastChannel('task-order:board-display'); }
+  catch { return undefined; }
+}
+
 export function readOptions(raw: unknown): (Filter & Pick<View, 'compact' | 'grid'>) | undefined {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return;
   const {range, folder, sort, starOnly, done, compact, grid} = raw as Record<string, unknown>;

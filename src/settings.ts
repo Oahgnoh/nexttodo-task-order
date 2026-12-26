@@ -1,9 +1,10 @@
-import { optionsKey, readOptions } from './filter-options';
+import { displayChannel, optionsKey, readOptions } from './filter-options';
 import { localize, problem, tr } from './shared';
 import { readRules, ruleKey, type Rules } from './store';
 import './settings.css';
 
 const root = document.querySelector<HTMLElement>('#rules')!;
+const changes = displayChannel();
 const switches = ['grid', 'compact', 'starOnly', 'done'] as const;
 type Switch = typeof switches[number];
 type Preferences = Record<Switch, boolean>;
@@ -23,7 +24,14 @@ function draw() {
   const focus = document.activeElement;
   const title = tr('分类规则', 'Classification rules');
   const dialog = nt.context.place === 'dialog';
-  root.innerHTML = `<nt-card label="${title}">
+  root.innerHTML = `<nt-card label="${tr('看板显示', 'Board display')}">
+    ${toggle('grid', tr('展开四象限', 'Show all quadrants'), tr('仅手机：一屏显示四个象限，各自独立滚动。', 'Phones only: show all four lists at once and scroll each separately.'))}
+    ${toggle('compact', tr('紧凑排列', 'Compact rows'))}
+    ${toggle('starOnly', tr('只看标星', 'Starred only'))}
+    ${toggle('done', tr('显示今日完成的事项', 'Show tasks finished today'))}
+    <span slot="note">${tr('这些选项只保存在本机。', 'These options are saved on this device only.')}</span>
+  </nt-card>
+  <nt-card label="${title}">
     <nt-row>${tr('重要事项', 'Important tasks')}<span slot="end">${tr('已标星', 'Starred')}</span></nt-row>
     <nt-row>${tr('紧急范围', 'Urgent window')}
       <span slot="sub" id="window-text"></span>
@@ -35,13 +43,6 @@ function draw() {
       </nt-segmented>${dialog ? '</div>' : ''}
     </nt-row>
     <span slot="note">${tr('手动指定的象限不受这些规则影响。点事项右侧的图标，选择「恢复自动分类」即可重新按规则分配。', 'Manual placements take priority. Use the control on the right of a task to return it to automatic placement.')}</span>
-  </nt-card>
-  <nt-card label="${tr('看板显示', 'Board display')}">
-    ${toggle('grid', tr('展开四象限', 'Show all quadrants'), tr('仅手机：一屏显示四个象限，各自独立滚动。', 'Phones only: show all four lists at once and scroll each separately.'))}
-    ${toggle('compact', tr('紧凑排列', 'Compact rows'))}
-    ${toggle('starOnly', tr('只看标星', 'Starred only'))}
-    ${toggle('done', tr('显示今日完成的事项', 'Show tasks finished today'))}
-    <span slot="note">${tr('这些选项只保存在本机。', 'These options are saved on this device only.')}</span>
   </nt-card>
   <div id="notice" role="alert"></div>
   ${dialog ? '<footer class="dialog-actions"><nt-button id="finish"></nt-button></footer>' : ''}`;
@@ -76,6 +77,12 @@ function update() {
     : failure === 'close' ? tr('设置已保存，请再点「完成」关闭窗口。', 'Settings saved. Tap Done again to close.') : '';
 }
 
+async function saveDisplay(display: Preferences) {
+  await nt.device.storage.set(optionsKey, {range:'all', folder:'', sort:'due', ...display});
+  // Notify on local commit, without waiting for the synced classification rules.
+  try { changes?.postMessage('changed'); } catch { /* The frame may already be closing. */ }
+}
+
 async function save() {
   clearTimeout(timer);
   if (saving) return; // The running writer will pick up the latest draft and any Done request.
@@ -89,7 +96,7 @@ async function save() {
       // A failed device write must not discard or repeat a successful synced rule change.
       const [rulesResult, displayResult] = await Promise.allSettled([
         rulesChanged ? nt.storage.set(ruleKey, draft) : undefined,
-        displayChanged ? nt.device.storage.set(optionsKey, {range:'all', folder:'', sort:'due', ...display}) : undefined,
+        displayChanged ? saveDisplay(display) : undefined,
       ]);
       if (rulesResult.status === 'fulfilled') saved = draft;
       if (displayResult.status === 'fulfilled') savedPreferences = display;

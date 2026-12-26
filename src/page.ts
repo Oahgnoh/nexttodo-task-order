@@ -1,7 +1,7 @@
 import { assign, collapsedLimit, group, isDone, localDay, overviewLimit, type Item, type Q } from './model';
 import { localize, navigateChoices, problem, quadrantNames, tr } from './shared';
 import { keyFor, markDone, paths, readBoard, setPin } from './store';
-import { chooseFolder, chooseSort, optionsKey, readOptions } from './filter-options';
+import { chooseFolder, chooseSort, displayChannel, optionsKey, readOptions } from './filter-options';
 import { openFinished } from './finished';
 import { pickInInbox } from './inbox';
 import { bindTouchDrag } from './touch-drag';
@@ -37,18 +37,19 @@ if (inboxArgs) {
 // A settings page uses a separate frame. Refresh only the four local switches;
 // the board's current folder, date and sort belong to this session.
 async function loadPreferences() {
-  if (inboxOnly) return false;
+  if (inboxOnly) return;
   const revision = ++optionsRevision;
   const raw = await nt.device.storage.get(optionsKey).catch(error => { void nt.ui.toast(problem(error)); });
   const options = readOptions(raw);
-  if (!options || revision !== optionsRevision) return false;
-  if (view.grid === options.grid && view.compact === options.compact && view.filter.starOnly === options.starOnly && view.filter.done === options.done) return false;
+  if (!options || revision !== optionsRevision) return;
+  if (view.grid === options.grid && view.compact === options.compact && view.filter.starOnly === options.starOnly && view.filter.done === options.done) return;
   if (view.narrow && view.grid !== options.grid && view.focus !== null) zoom(null);
   view.filter.starOnly = options.starOnly;
   view.filter.done = options.done;
   view.compact = options.compact;
   view.grid = options.grid;
-  return true;
+  // Layout can use the last snapshot even when the next task/pin read is slow.
+  if (board) draw();
 }
 
 // Renders replace the board. Keep the same control focused, never the next task's checkbox.
@@ -150,11 +151,15 @@ async function commit(write: () => Promise<void>, changedPin?: string) {
   } finally { writing = false; }
 }
 function dataChanged() {
-  if (!writing) return refresh();
+  if (!writing || (loading && !reuse)) return refresh();
+  void loadPreferences();
   reconcile ??= window.setTimeout(() => { void refresh(); }, 10000);
   if (loading) return refresh(reuse);
 }
 function refresh(cached?: ReadonlyMap<string, Q>) {
+  // A data/context event may arrive while drain() is still awaiting the host.
+  // Do not queue the local display change behind that request.
+  if (board && !cached) void loadPreferences();
   if (!cached) { clearTimeout(reconcile); reconcile = undefined; }
   if (!dirty || !cached) reuse = cached;
   dirty = true;
@@ -166,7 +171,8 @@ async function drain() {
       dirty = false;
       let snapshot: Board;
       try {
-        [snapshot] = await Promise.all([readBoard(nt, reuse), loadPreferences()]);
+        if (board) snapshot = await readBoard(nt, reuse);
+        else [snapshot] = await Promise.all([readBoard(nt, reuse), loadPreferences()]);
       } catch (error) {
         // A newer data event gets another chance instead of being hidden by an older failure.
         if (dirty) continue;
@@ -616,9 +622,21 @@ window.addEventListener('resize', () => {
 });
 window.addEventListener('scroll', () => { if (view.narrow) shrinkTiles(); }, {passive:true});
 nt.on('data', dataChanged);
-window.addEventListener('focus', () => {
-  if (!busy && !loading && !dragging) void loadPreferences().then(changed => { if (changed) draw(); });
-});
+if (!inboxOnly) {
+  const changes = displayChannel();
+  if (changes) changes.onmessage = e => { if (e.data === 'changed') void loadPreferences(); };
+  const resumeDisplay = () => { if (board) void loadPreferences(); };
+  window.addEventListener('focus', resumeDisplay);
+  window.addEventListener('pageshow', resumeDisplay);
+  // A host can hide and re-show an embedded page without giving it focus.
+  let offscreen = false;
+  new IntersectionObserver(entries => {
+    for (const entry of entries) {
+      if (entry.isIntersecting && offscreen) resumeDisplay();
+      offscreen = !entry.isIntersecting;
+    }
+  }).observe(root);
+}
 nt.on('context', () => { clearDueCache(); resize(); midnight(); void refresh(); });
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden) { clearDueCache(); midnight(); void refresh(); }

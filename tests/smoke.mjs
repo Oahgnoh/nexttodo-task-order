@@ -154,6 +154,47 @@ async function toggleOption(key){
   await evaluate(`{const prefs=local.get('board-filters')??{range:'all',folder:'',sort:'due',starOnly:false,done:false,compact:false,grid:true};
     prefs.${key}=!prefs.${key};local.set('board-filters',prefs);fire('context')}`);await settle();
 }
+async function checkDisplayLatency(){
+  await size(390,740);await load('index','#app.tiled .panel','?display-latency');
+  await checkToolbar();
+  // Hold a real board refresh open. A settings change must paint from the last
+  // snapshot before the host returns tasks, even if focus arrives mid-refresh.
+  const timing=await evaluate(`(async()=>{
+    const frame=()=>new Promise(r=>requestAnimationFrame(r));
+    const set=grid=>local.set('board-filters',{range:'all',folder:'',sort:'due',starOnly:false,done:false,compact:false,grid});
+    const data=nt.data;let unblock;const barrier=new Promise(r=>{unblock=r});
+    nt.data=async()=>{await barrier;return data()};
+    set(false);const start=performance.now(), pending=fire('data');await frame();await frame();
+    const changed=!!document.querySelector('.tiles'), ms=Math.round(performance.now()-start);
+    set(true);window.dispatchEvent(new Event('focus'));await frame();await frame();
+    const returned=!!document.querySelector('#app.tiled');
+    nt.data=data;unblock();await pending;
+    return {changed,returned,latest:!!document.querySelector('#app.tiled'),ms};
+  })()`);
+  console.log('Layout during blocked task read:',timing);
+  assert.ok(timing.changed && timing.returned && timing.latest, JSON.stringify(timing));
+
+  // Simulate an embedded settings page with shared device storage. There is no
+  // focus, visibility or data event when its switch is pressed.
+  const settings=readFileSync(path.join(root,'dist/plugin/settings.html'),'utf8')
+    .replace('<head>','<head><script>nt.context.place="settings";nt.device.storage=parent.nt.device.storage</script>');
+  await evaluate(`new Promise(resolve=>{const f=window.settingsFrame=document.createElement('iframe');
+    f.hidden=true;f.onload=()=>resolve(true);f.srcdoc=${JSON.stringify(settings)};document.body.append(f)})`);
+  await evaluate(`window.toggleGrid=()=>settingsFrame.contentDocument.querySelector('#option-grid').shadowRoot.querySelector('button').click();
+    window.previousData=nt.data;window.taskReads=0;nt.data=()=>{taskReads++;return previousData()};toggleGrid()`);
+  await settle();
+  assert.ok(await evaluate(`!local.get('board-filters').grid && !!document.querySelector('.tiles') && taskReads===0`),'settings frame should switch layout without a task read');
+  await evaluate(`toggleGrid();toggleGrid();toggleGrid()`);await settle();
+  assert.ok(await evaluate(`local.get('board-filters').grid && !!document.querySelector('#app.tiled') && taskReads===0`));
+  await evaluate(`window.noSpace=true;toggleGrid()`);await settle();
+  assert.ok(await evaluate(`!!settingsFrame.contentDocument.querySelector('#retry-save') && !!document.querySelector('#app.tiled')`));
+  await evaluate(`settingsFrame.remove();nt.data=previousData;window.noSpace=false`);
+
+  // Two foreground notifications, with the stale storage response arriving last.
+  await evaluate(`{const get=nt.device.storage.get;nt.device.storage.get=()=>new Promise(r=>{window.stale=()=>r({...local.get('board-filters'),grid:false})});
+    window.dispatchEvent(new Event('focus'));nt.device.storage.get=get;window.dispatchEvent(new Event('pageshow'));stale()}`);
+  await settle();assert.ok(await evaluate(`!!document.querySelector('#app.tiled')`));
+}
 async function checkDisplaySettings(){
   await size(320,640);await load('settings','#option-grid');
   assert.ok(await evaluate(`document.querySelectorAll('#rules nt-switch').length===4 && !!document.querySelector('#option-grid[checked]') && !document.querySelector('[data-option=folder],[data-option=sort]')`));
@@ -206,17 +247,19 @@ async function checkToolbar(){
     const narrow=document.querySelector('#app').classList.contains('narrow');
     const folder=document.querySelector('[data-act=folder]').getBoundingClientRect();
     const sort=document.querySelector('[data-act=sort]').getBoundingClientRect();
+    const icons=['folder','sort'].map(act=>document.querySelector('[data-act='+act+'] .io').getBoundingClientRect());
     const ref=narrow?document.querySelector('.tray-btn').getBoundingClientRect():range;
     const segments=[...groups.shadowRoot.querySelectorAll('button')];
     return {
       aligned:[folder,sort].every(b=>Math.abs(ref.y+ref.height/2-b.y-b.height/2)<1),
       fits:range.left>=0 && ref.right<=folder.left+1 && folder.right<=sort.left+1 && sort.right<=innerWidth && (!narrow||range.top>=sort.bottom),
       target:[folder,sort].every(b=>b.width>=44&&b.height>=44),
+      iconSize:!narrow || icons.every(b=>b.width===20&&b.height===20),
       nativeHeight:segments.every(b=>b.offsetHeight===parseFloat(getComputedStyle(b).minHeight)),
       readable:segments.length===4 && segments.every(b=>b.scrollWidth<=b.clientWidth+1)
     };
   })()`);
-  assert.deepEqual(row,{aligned:true,fits:true,target:true,nativeHeight:true,readable:true});
+  assert.deepEqual(row,{aligned:true,fits:true,target:true,iconSize:true,nativeHeight:true,readable:true});
 }
 async function checkLayout(width){
   await checkToolbar();
@@ -508,6 +551,8 @@ async function checkNativeSettings() {
           && Math.abs(document.querySelector('#finish').getBoundingClientRect().right-document.querySelector('nt-card').getBoundingClientRect().right)<1,
         options:[...target.querySelectorAll('option')].map(o=>o.textContent),color:getComputedStyle(selected).backgroundColor,glass:document.documentElement.hasAttribute('data-glass')};})()`);
     assert.deepEqual(state,{tags:['NT-STEPPER','NT-SEGMENTED','NT-BUTTON'],fits:true,options:lang==='zh'?['待分配','暂时搁置']:['Inbox','Later'],color:dark?'rgb(40, 61, 98)':'rgb(217, 242, 233)',glass});
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('#rules nt-card')].map(el=>el.getAttribute('label'))`),lang==='zh'?['看板显示','分类规则']:['Board display','Classification rules']);
+    assert.ok(await evaluate(`document.querySelector('#option-grid').getBoundingClientRect().top<document.querySelector('#urgent-days').getBoundingClientRect().top`));
     await screenshot(dark?'rules-narrow-dark':'rules-wide');
   }
   const up=native('#urgent-days','[data-step="1"]'), down=native('#urgent-days','[data-step="-1"]'), input=native('#urgent-days','input');
@@ -518,7 +563,7 @@ async function checkNativeSettings() {
   await clickNative('#undated-placement','[data-value="later"]');await click('#finish');
   assert.deepEqual(await evaluate('memory.get("rules")'),{days:30,undatedInbox:false});
   await load('settings','#urgent-days');await evaluate(`nt.context.place='settings';fire('context')`);
-  assert.equal(await evaluate(`document.querySelector('#rules nt-card').getAttribute('label')`),'分类规则');
+  assert.deepEqual(await evaluate(`[...document.querySelectorAll('#rules nt-card')].map(el=>el.getAttribute('label'))`),['看板显示','分类规则']);
   await clickNative('#urgent-days','[data-step="1"]');
   assert.ok(await evaluate(`!document.querySelector('#finish') && memory.get('rules')?.days===2 && !log.close.length`));
 }
@@ -553,6 +598,8 @@ async function verify(){
     const file=path.join(profile,`add-host-${++hosts}.html`);writeFileSync(file,html);
     await call('Page.navigate',{url:pathToFileURL(file).href});
   };
+  await checkDisplayLatency();
+  if(process.env.NT_TEST_DISPLAY_ONLY==='1') {assert.deepEqual(errors,[]);return;}
   await checkPhoneGrid({size,load,click,evaluate,settle,screenshot,toggleOption,selectRange,call});
   if(process.env.NT_TEST_PHONE_GRID_ONLY==='1') { assert.deepEqual(errors,[]);return; }
   await checkDisplaySettings();

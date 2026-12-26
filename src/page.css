@@ -34,7 +34,7 @@
 #app .folder-filter.selected [data-act=folder] {padding-right:0}
 .folder-filter [data-act=clear-folder] .io {width:16px; height:16px}
 .tools [data-act=folder] span, .task-title .text,.meta span span {overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0}
-.tools [data-act=folder] .io:last-child {width:14px}
+.folder-filter [data-act=folder] span + .io {width:14px}
 #app .progress {color:var(--muted); padding:0 7px; gap:7px}
 .progress svg {width:21px; height:21px; transform:rotate(-90deg)}
 .progress strong {color:var(--ink)}
