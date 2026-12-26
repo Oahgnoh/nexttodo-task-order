@@ -114,7 +114,7 @@ export async function checkAppearance({size,load,click,evaluate,settle,screensho
   assert.ok(await evaluate(`(() => {const section=document.querySelector('#assign section');section.scrollTop=section.scrollHeight;
     const b=document.querySelector('#assign button[data-q="4"]'),r=b.getBoundingClientRect();return b.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));})()`));
   await size(320,600);
-  for (const [page,target,layer] of [['add','#task-title','.add-shell'],['settings','#toggle','#rules']]) {
+  for (const [page,target,layer] of [['add','#task-title','.add-shell'],['settings','#urgent-days','#rules']]) {
     await load(page,target);
     for (const dark of [true,false]) {
       await theme(dark);

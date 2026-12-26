@@ -31,8 +31,9 @@ const picker = createPicker((id, q) => {
 // Renders replace the board. Keep the same control focused, never the next task's checkbox.
 function focusTarget() {
   const el = document.activeElement;
-  if (!(el instanceof HTMLButtonElement) || !root.contains(el)) return;
-  const { act, range, q } = el.dataset;
+  if (!(el instanceof HTMLElement) || !root.contains(el)) return;
+  if (el.matches('.ranges,.tray-btn')) return;
+  const { act, q } = el.dataset;
   if (!act) return;
   const row = el.closest<HTMLElement>('.row');
   const panel = el.closest<HTMLElement>('.panel,.tray');
@@ -42,7 +43,6 @@ function focusTarget() {
     return `.row[data-id="${id}"] ${control}`;
   }
   if (panel) return `[data-q="${panel.dataset.q}"]:is(.panel,.tray) ${control}`;
-  if (range) return `[data-range="${range}"]`;
   if (q) return `.tile[data-q="${q}"]`;
   return `.controls ${control},.chips ${control}`;
 }
@@ -67,8 +67,7 @@ function draw() {
   if (view.narrow) shrinkTiles();
   picker.sync(board);
   if (target) {
-    const next = root.querySelector<HTMLElement>(target) ?? root.querySelector<HTMLElement>('.tile[aria-pressed=true]')
-      ?? root.querySelector<HTMLElement>('.ranges [aria-pressed=true]');
+    const next = root.querySelector<HTMLElement>(target) ?? root.querySelector<HTMLElement>('.tile[aria-pressed=true]');
     next?.focus({ preventScroll:true });
   }
 }
@@ -370,7 +369,7 @@ async function menu(at: HTMLElement, which: string) {
 }
 
 async function click(b: HTMLElement) {
-  const {act,range} = b.dataset;
+  const {act} = b.dataset;
   if (act === 'retry') return refresh();
   if (!board) return;
   const index = b.closest<HTMLElement>('[data-q]')?.dataset.q;
@@ -383,7 +382,6 @@ async function click(b: HTMLElement) {
     if (act === 'move') return picker.sync(board,t.id);
   }
   switch (act) {
-    case 'range': view.filter.range = range as View['filter']['range']; break;
     case 'clear-star': view.filter.starOnly = false; break;
     case 'clear-folder': view.filter.folder = ''; break;
     case 'finished': return openFinished(view);
@@ -421,6 +419,13 @@ root.addEventListener('click', e => {
   const b = (e.target as Element).closest<HTMLElement>('[data-act]');
   if (b && !dragging) void run(() => click(b));
 });
+root.addEventListener('change', e => {
+  if (!(e.target instanceof HTMLElement) || !e.target.matches('.ranges')) return;
+  const range = e.target.getAttribute('value');
+  if (range !== 'all' && range !== 'today' && range !== 'week' && range !== 'none') return;
+  view.filter.range = range;
+  draw();
+});
 
 document.addEventListener('keydown', e => {
   if (busy || dragging || e.defaultPrevented || e.isComposing || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
@@ -432,7 +437,7 @@ document.addEventListener('keydown', e => {
     return;
   }
   if (!(e.target instanceof HTMLButtonElement)) return;
-  if (e.target.matches('.tile,[data-range]')) navigateChoices(e,e.target,e.target.matches('.tile') ? 2 : undefined);
+  if (e.target.matches('.tile')) navigateChoices(e,e.target,2);
 });
 
 const dropZone = (e: DragEvent) => (e.target as Element).closest<HTMLElement>('.panel,.tray,.tray-btn');

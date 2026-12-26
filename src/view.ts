@@ -59,18 +59,14 @@ export function paint(root: HTMLElement, board: Board, view: View) {
   const progress = `<button class="progress" data-act="finished" aria-haspopup="dialog" aria-controls="finished" ${label(progressLabel)}>
     <svg viewBox="0 0 20 20" aria-hidden="true"><g fill="none" stroke-width="2.5"><circle cx="10" cy="10" r="8" stroke="var(--nt-rail)"/>${ratio ? `<circle cx="10" cy="10" r="8" pathLength="100" stroke="var(--nt-primary)" stroke-linecap="round" stroke-dasharray="${ratio} 100"/>` : ''}</g></svg>
     <span class="progress-label">${tr('今日完成', 'Done today')}</span><strong>${todayCount}</strong></button>`;
-  const actions = `<div class="top">
-    ${progress}
-    <button class="tray-btn" data-act="inbox" aria-expanded="${view.inbox}">${icon('inbox')}${names[4]}${badge(4)}</button>
-    <button class="primary" data-act="add" ${label(destination === null ? addLabel() : `${addLabel()} · ${names[destination]}`)}>${icon('plus')}<span>${destination === 4 ? tr('添加到待分配','Add to Inbox') : addLabel()}</span></button>
-  </div>`;
-  const tools = `<div class="toolbar">
-    <nav class="ranges" aria-label="${tr('截止日期', 'Due date')}">${Object.entries(ranges).map(([key, text]) => `<button data-act="range" data-range="${key}" aria-pressed="${filter.range === key}" tabindex="${filter.range === key ? 0 : -1}"><span>${text}</span></button>`).join('')}</nav>
-    <div class="tools">
+  const inboxButton = `<nt-button variant="tonal" class="tray-btn" data-act="inbox" aria-expanded="${view.inbox}"><span class="tray-name">${names[4]}</span>${badge(4)}${icon('down','tray-arrow')}</nt-button>`;
+  const addButton = `<button class="primary" data-act="add" ${label(destination === null ? addLabel() : `${addLabel()} · ${names[destination]}`)}>${icon('plus')}<span>${destination === 4 ? tr('添加到待分配','Add to Inbox') : addLabel()}</span></button>`;
+  const rangeLabel = tr('截止日期', 'Due date');
+  const rangeOptions = Object.entries(ranges).map(([key, text]) => `<option value="${key}">${text}</option>`).join('');
+  const tools = `<div class="tools">
       ${narrow ? '' : `<button data-act="folder" aria-pressed="${!!filter.folder}" ${label(folder)}>${icon('folder')}<span>${esc(folder)}</span>${icon('down')}</button>
       <button data-act="sort" class="${filter.sort !== 'due' ? 'selected' : ''}" ${label(`${tr('排序', 'Sort')} · ${sortNames()[filter.sort]}`)}>${icon('sort')}</button>`}
       <button class="tune" data-act="options" ${label(tr('筛选和设置', 'Filters and settings'))} aria-pressed="${filter.starOnly || compact || filter.done || (narrow && (!!filter.folder || filter.sort !== 'due'))}">${icon('tune')}</button>
-    </div>
   </div>`;
 
   function chip(key: string, text: string) {
@@ -129,12 +125,40 @@ export function paint(root: HTMLElement, board: Board, view: View) {
     </section>`;
   }
   root.className = `${narrow ? 'narrow' : 'wide'}${compact ? ' compact' : ''}`;
-  root.innerHTML = `${symbols}
-    <div class="controls">${narrow ? actions + tools : tools + actions}</div>
-    ${chips ? `<div class="chips">${chips}</div>` : ''}
+  let controls = root.querySelector('.controls');
+  if (!controls) {
+    const actions = `<div class="top">${progress}${inboxButton}${addButton}</div>`;
+    const toolbar = `<div class="toolbar"><nt-segmented class="ranges" value="${filter.range}" role="group" ${label(rangeLabel)}>${rangeOptions}</nt-segmented>${tools}</div>`;
+    root.innerHTML = `${symbols}<div class="controls">${narrow ? actions + toolbar : toolbar + actions}</div>`;
+    controls = root.querySelector('.controls')!;
+  } else {
+    // Keep host controls mounted so refreshes retain focus and the sliding selection.
+    const top = controls.querySelector('.top')!;
+    if ((controls.firstElementChild === top) !== narrow) {
+      if (narrow) controls.prepend(top);
+      else controls.append(top);
+    }
+    top.querySelector('.progress')!.outerHTML = progress;
+    top.querySelector('.primary')!.outerHTML = addButton;
+    const inbox = top.querySelector('.tray-btn')!;
+    inbox.setAttribute('aria-expanded', String(view.inbox));
+    inbox.querySelector('.tray-name')!.textContent = names[4];
+    inbox.querySelector('.badge')!.textContent = String(counts[4]);
+    inbox.querySelector('.badge')!.setAttribute('title', tr('未完成', 'Open tasks'));
+    const range = controls.querySelector('.ranges')!;
+    if (range.getAttribute('value') !== filter.range) range.setAttribute('value', filter.range);
+    if (range.getAttribute('aria-label') !== rangeLabel) {
+      range.setAttribute('aria-label', rangeLabel);
+      range.setAttribute('title', rangeLabel);
+      range.innerHTML = rangeOptions;
+    }
+    controls.querySelector('.tools')!.outerHTML = tools;
+    while (controls.nextSibling) controls.nextSibling.remove();
+  }
+  controls.insertAdjacentHTML('afterend', `${chips ? `<div class="chips">${chips}</div>` : ''}
     ${view.inbox ? `<section class="tray" data-q="4"><header><strong>${names[4]}</strong><span class="hint">${narrow ? tr(`剩余 ${counts[4]} 项`, `${counts[4]} left`) : tr('拖到下方象限，或点右侧图标分配', 'Drag to a quadrant or use the right-hand control')}</span>${groups[4].length ? `<button data-act="add" ${label(tr('添加到待分配','Add to Inbox'))}>${icon('plus')}</button>` : ''}<button data-act="inbox" ${label(tr('收起', 'Collapse'))}>${icon('close')}</button></header><div class="stack">${stack(4)}</div></section>` : ''}
     ${narrow ? `<nav class="tiles${counts.slice(0,4).some(n => n >= 100) ? ' many' : ''}" aria-label="${tr('选择象限', 'Choose quadrant')}">${hints.map((_,i) => `<button class="tile" data-q="${i}" data-act="tile" aria-pressed="${active === i}" tabindex="${active === i ? 0 : -1}">${head(i)}</button>`).join('')}</nav>` : ''}
-    <div class="board${selection !== null ? ' single' : ''}">${hints.map((_,i) => panel(i)).join('')}</div>`;
+    <div class="board${selection !== null ? ' single' : ''}">${hints.map((_,i) => panel(i)).join('')}</div>`);
   root.setAttribute('aria-busy', 'false');
   formatDates(root, data);
 }

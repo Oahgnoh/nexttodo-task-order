@@ -2,16 +2,7 @@
 
 #rules {color:var(--nt-text); padding-block:var(--nt-space,8px)}
 :root[data-dialog] #rules {padding-bottom:max(var(--nt-space,8px),env(safe-area-inset-bottom))}
-.step {display:flex; align-items:center; gap:4px; white-space:nowrap}
-.step strong {min-width:3.4em; text-align:center; font-size:.9em; font-variant-numeric:tabular-nums; font-weight:600}
-#rules button {background:var(--nt-surface-high); color:var(--nt-text); font:inherit; min-width:44px; min-height:44px; padding:0 10px; border:none; border-radius:var(--nt-radius-button,10px); cursor:pointer; touch-action:manipulation}
-#rules button[aria-pressed=true] {background:var(--nt-selection,var(--nt-primary-container)); color:var(--nt-on-selection,var(--nt-on-primary-container))}
-#rules button:focus-visible {outline:2px solid var(--nt-primary); outline-offset:1px}
-#rules button:disabled {opacity:.4}
+#undated-placement {inline-size:min(180px, 55vw)}
+#rules [inert] {opacity:.45}
 #notice:not(:empty) {display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; margin:12px var(--nt-card-margin,12px) 0; color:var(--nt-error); font-size:.9em}
 #finish {display:block; margin:16px var(--nt-card-margin,12px) 0; text-align:center}
-@media (max-width:360px) {
-  .step {gap:1px}
-  .step strong {min-width:2.6em; font-size:.85em}
-  #rules #toggle {white-space:normal; max-width:42vw}
-}

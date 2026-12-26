@@ -19,17 +19,13 @@
 #app svg {display:block; flex:none}
 
 /* One control strip on desktop. On phones, actions precede the range switch. */
-.controls,.top,.toolbar,.ranges,.tools,#app header,.copy,.row,.task-title,.meta,.meta>span {display:flex; align-items:center; min-width:0}
+.controls,.top,.toolbar,.tools,#app header,.copy,.row,.task-title,.meta,.meta>span {display:flex; align-items:center; min-width:0}
 .controls {flex-wrap:wrap; justify-content:space-between; gap:12px; padding:12px 0 14px; font-size:.9em}
 .wide .top {margin-left:auto}
 .top {flex:none; gap:8px}
 .toolbar {gap:clamp(10px,1.4vw,22px)}
 .controls button {white-space:nowrap}
-.ranges {flex:none; gap:2px; background:var(--paper); box-shadow:var(--nt-card-edge); border-radius:var(--small); padding-inline:4px; overflow:clip}
-.ranges,.tray-btn { -webkit-backdrop-filter:var(--nt-card-backdrop,none); backdrop-filter:var(--nt-card-backdrop,none) }
-#app .ranges button {padding:0; color:var(--muted); min-width:44px}
-#app .ranges button span {width:100%; padding:7px clamp(9px,1.1vw,16px); border-radius:max(0px,calc(var(--small) - 4px))}
-#app .ranges [aria-pressed=true] span {background:var(--selected); color:var(--on-selected); font-weight:600}
+.ranges {flex:none; min-inline-size:312px}
 .tools {color:var(--muted)}
 #app .tools button:not([data-act=folder]), #app header button {width:44px; padding:0; flex:none}
 #app .tools [data-act=folder] {max-width:clamp(115px,15vw,220px); min-width:44px}
@@ -38,12 +34,14 @@
 #app .progress {color:var(--muted); padding:0 7px; gap:7px}
 .progress svg {width:21px; height:21px; transform:rotate(-90deg)}
 .progress strong {color:var(--ink); font-weight:600; letter-spacing:.01em}
-#app .tray-btn {padding:0 11px; background:var(--paper); font-weight:500; box-shadow:var(--nt-card-edge)}
+.tray-btn {min-block-size:44px; flex:none; border-radius:var(--small)}
+.tray-btn .tray-arrow {width:14px; height:14px}
+.tray-btn[aria-expanded=true] .tray-arrow {transform:rotate(180deg)}
 .badge {flex:none; font-size:.85em; font-weight:500; color:var(--muted); line-height:1.4}
-.tray-btn .badge {padding:1px 6px; border-radius:var(--nt-radius-small,8px); background:var(--soft)}
+.tray-btn .badge {color:inherit}
 #app .primary {color:var(--nt-on-primary); background:var(--nt-primary); padding:0 16px; font-weight:600}
 .primary .io {width:21px; height:21px; stroke-width:2}
-#app :is(.progress,.tools button,.tray-btn):is([aria-pressed=true],[aria-expanded=true],.selected),#app .chip {
+#app :is(.progress,.tools button):is([aria-pressed=true],.selected),#app .chip {
   color:var(--on-selected); background:var(--selected);
 }
 .chips {display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin:-2px 0 10px}
@@ -185,13 +183,13 @@ html:has(dialog[open]) {overflow:hidden}
 .narrow .controls {display:grid; grid-template-columns:minmax(0,1fr); gap:4px; padding:2px 0 4px; container:actions / inline-size}
 .narrow .top {gap:6px}
 #app.narrow .progress {padding:0; margin-right:auto; gap:6px}
-#app.narrow .tray-btn {padding:0 10px; gap:6px}
 #app.narrow .primary {width:44px; flex:none; padding:0; border-radius:50%}
 .narrow .primary span {display:none}
 .narrow .toolbar {gap:6px}
-.narrow .ranges {flex:1}
-#app.narrow .ranges button {flex:1 0 auto}
-#app.narrow .ranges button span {padding-inline:5px}
+.narrow .ranges {flex:1; min-inline-size:0}
+.narrow .toolbar {flex-wrap:wrap; justify-content:flex-end}
+.narrow .toolbar .ranges {flex-basis:min(312px, 100%)}
+.narrow .toolbar .tools {flex:none}
 .tiles {--pad:5px; --inner:max(0px,calc(var(--radius) - var(--pad))); display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:4px; margin-bottom:12px; padding:var(--pad); container:switches / inline-size}
 #app.narrow .tiles:not(.stuck) {--pad:3px; row-gap:3px; margin-bottom:6px}
 #app .tile {min-height:44px; justify-content:flex-start; gap:7px; padding:4px 9px; border-radius:var(--nt-radius-small,10px); white-space:nowrap}
@@ -229,7 +227,6 @@ html:has(dialog[open]) {overflow:hidden}
   #app .tray-btn .io {display:none}
 }
 @container actions (max-width:19em) {
-  #app.narrow .tray-btn {padding:0 6px; gap:4px}
   #app.narrow .progress {gap:4px}
   .narrow .top {gap:4px}
   .narrow .progress-label:lang(en) {font-size:.86em}
@@ -242,21 +239,19 @@ html:has(dialog[open]) {overflow:hidden}
 
 @media (hover:hover) {
   #app :is(.tools,header) button:hover,#app :is(.progress,.more,.empty,.mobile-add,.move):hover,.row:not(.dragging):hover {background:var(--nt-press)}
-  #app .ranges button[aria-pressed=false]:hover span {background:var(--nt-press)}
-  #app :is(.ranges,.tools,header) button:hover,#app .move:hover {color:var(--ink)}
-  #app .tray-btn:not([aria-expanded=true]):hover,#app .tile[aria-pressed=false]:hover {background:var(--nt-press)}
+  #app :is(.tools,header) button:hover,#app .move:hover {color:var(--ink)}
+  #app .tile[aria-pressed=false]:hover {background:var(--nt-press)}
   #app .primary:hover {background:color-mix(in srgb,var(--nt-primary) 90%,var(--nt-on-primary))}
   .row:not(.done) .complete:hover .circle {color:var(--accent); border-color:var(--accent); background:var(--tint)}
 }
 @media (prefers-reduced-motion:no-preference) {
-  .circle,.ranges span,.row {transition:background-color .14s,color .14s,border-color .14s}
+  .circle,.row {transition:background-color .14s,color .14s,border-color .14s}
   #app .primary:active,.complete:active .circle {transform:scale(.96)}
 }
 @media (max-width:1030px) {
   .wide .controls {font-size:.85em; gap:8px}
   .wide .toolbar,.wide .top {gap:7px}
   #app.wide .primary {padding-inline:11px}
-  #app.wide .tray-btn {padding-inline:9px}
   #app.wide .tools [data-act=folder] {width:44px; padding:0}
   #app.wide .tools [data-act=folder] :is(span,.io:last-child) {display:none}
   .wide .panel {--inset:6px}
@@ -265,7 +260,6 @@ html:has(dialog[open]) {overflow:hidden}
 @media (max-width:880px) {
   .wide .progress-label,.wide .primary span {display:none}
   #app.wide .primary {width:44px; padding:0}
-  #app.wide .ranges button span {padding-inline:8px}
   .wide .row {min-height:58px}
 }
 @media (max-width:370px) {
@@ -277,10 +271,12 @@ html:has(dialog[open]) {overflow:hidden}
   .tile .title {font-size:.8em}
   .tile .glyph {width:18px}
   .tile .glyph .io {width:17px; height:17px}
-  #app.narrow .ranges button span {padding-inline:3px}
-  .narrow .ranges {padding-inline:2px; gap:0}
+}
+/* Leave the four native segments enough room for English on a 320px screen. */
+@media (max-width:335px) {
+  .narrow .controls {margin-inline:-8px}
+  .narrow .top {margin-inline:8px}
 }
 @media (max-width:318px) {
   .narrow .progress-label,.tile .glyph {display:none}
-  #app.narrow .ranges button span {padding-inline:2px}
 }
