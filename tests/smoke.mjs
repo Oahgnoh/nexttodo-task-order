@@ -69,7 +69,7 @@ function mock() {
       ui:{choose:async (options,{at,value})=>{log.options=options;log.pick=[at.dataset.option||at.dataset.act,value];if(at.matches('.row'))log.menus.push(at.dataset.id);return log.choose.shift()??null},open:async id=>log.open.push(id),
       swipe:async(id,side,{at})=>{log.swipes.push([id,side,at.dataset.id]);if(window.unsupported)throw {code:'unsupported'}},
       close:async arg=>{if(window.closeFailures){window.closeFailures--;throw {code:'too_fast'}}log.close.push(arg)},
-      toast:async text=>log.toast.push(text),confirm:async text=>{log.confirms.push(text);return !window.decline},sound:async()=>{},
+      toast:async text=>{log.toast.push(text)},confirm:async text=>{log.confirms.push(text);return !window.decline},sound:async()=>{},
       onBack:handler=>{const back=window.back=()=>{window.back=null;handler()};return ()=>{if(window.back===back)window.back=null}},
       dialog:async(id,o)=>{log.dialogs.push([id,o]);
         if(id==='filters' && window.applyOptions){const apply=window.applyOptions;window.applyOptions=null;return apply(o.args)}
@@ -252,7 +252,7 @@ async function checkTaskMenu(){
   await touch('touchEnd');await settle();
   assert.deepEqual(await evaluate('log.open'),['t0']);
   await touch('touchStart');await wait(660);await touch('touchEnd');await settle();
-  assert.deepEqual(await evaluate('[log.menus,log.open,log.options.map(o=>o.label)]'),[['t0'],['t0'],['取消标星','删除事项']]);
+  assert.deepEqual(await evaluate('[log.menus,log.open,log.options.map(o=>o.label)]'),[['t0'],['t0'],['调整象限','取消标星','删除事项']]);
   await call('Emulation.setTouchEmulationEnabled',{enabled:false});
   await evaluate(`window.gesture=(type,x=10)=>document.querySelector('[data-id=t0] .text').dispatchEvent(
     new PointerEvent(type,{pointerId:4,pointerType:'touch',isPrimary:true,bubbles:true,cancelable:true,clientX:x,detail:1}));
@@ -663,7 +663,7 @@ async function verify(){
     const file=path.join(profile,`add-host-${++hosts}.html`);writeFileSync(file,html);
     await call('Page.navigate',{url:pathToFileURL(file).href});
   };
-  await checkPhoneGrid({size,load,click,evaluate,settle,screenshot,toggleOption,selectRange});
+  await checkPhoneGrid({size,load,click,evaluate,settle,screenshot,toggleOption,selectRange,call});
   if(process.env.NT_TEST_PHONE_GRID_ONLY==='1') { assert.deepEqual(errors,[]);return; }
   await checkFilters();
   await checkTaskMenu();

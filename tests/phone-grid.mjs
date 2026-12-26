@@ -42,7 +42,7 @@ function geometry(){
     empty:all('.board .empty').length};
 }
 
-export async function checkPhoneGrid({size,load,click,evaluate,settle,screenshot,toggleOption,selectRange}) {
+export async function checkPhoneGrid({size,load,click,evaluate,settle,screenshot,toggleOption,selectRange,call}) {
   await size(390,844,2);await load('index','#app.tiled .panel','?phone-grid');
   await evaluate(`(${populate})()`);await settle();
   const inspect=async()=>{
@@ -99,4 +99,71 @@ export async function checkPhoneGrid({size,load,click,evaluate,settle,screenshot
   await size(1024,768);assert.ok(await evaluate(`!!document.querySelector('.wide .toolbar .tune') && !document.querySelector('.phone-grid')`));
   await size(390,740);await inspect();
   console.log('PASS: phone grid, 24 visible rows at 390x844, independent scroll, zoom, inbox, filters and layout changes');
+  await checkPhoneActions({size,load,click,evaluate,settle,screenshot,toggleOption,call});
+}
+
+async function checkPhoneActions({size,load,click,evaluate,settle,screenshot,toggleOption,call}) {
+  await load('index','#app.tiled .panel','?phone-actions');
+  async function menu(action,id='t0') {
+    await evaluate(`log.choose.push(${JSON.stringify(action)});document.querySelector('[data-id="${id}"] .row-main')
+      .dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}))`);
+    await settle();
+  }
+  const undo='#feedback button';
+  await menu('move');
+  assert.equal(await evaluate(`pickerDoc.querySelector('#assign-task').textContent`),'提交首页改版设计稿');
+  await evaluate('dismissPicker()');await settle();
+  assert.ok(await evaluate(`document.activeElement.matches('[data-id=t0] .row-main')&&!log.writes.length`));
+  await menu('move');await click('.quadrant-card[data-q="3"]');
+  assert.ok(await evaluate(`!!document.querySelector('#app.tiled .panel[data-q="3"] [data-id=t0].targeted') && memory.get('q:t0')===3 && !log.ops.length`));
+  await click(undo);
+  assert.ok(await evaluate(`!memory.has('q:t0') && !!document.querySelector('[data-q="0"] [data-id=t0].targeted')`));
+  await menu('star');
+  assert.ok(await evaluate(`!!document.querySelector('[data-q="2"] [data-id=t0].targeted') && document.querySelector('#feedback').innerText.includes('已取消标星 · 尽快协调')`));
+  await click(undo);
+  assert.ok(await evaluate(`!!document.querySelector('[data-q="0"] [data-id=t0] .star')`));
+  await menu('star','t2');
+  assert.ok(await evaluate(`!!document.querySelector('[data-q="0"] [data-id=t2] .star') && memory.get('q:t2')===0`));
+  await evaluate(`fixture.tasks[2].updated_at++;`);await click(undo);
+  assert.deepEqual(await evaluate(`[fixture.tasks[2].starred,log.toast]`),[true,['事项已更改，未撤销。']]);
+  await toggleOption('starOnly');await menu('star');
+  assert.ok(await evaluate(`!document.querySelector('[data-id=t0]') && document.querySelector('#feedback').innerText.includes('当前筛选下不可见')`));
+  await click(undo);await toggleOption('starOnly');await toggleOption('done');
+  await menu(null,'t10');assert.deepEqual(await evaluate('log.options.map(x=>x.value)'),['star','delete']);
+  await evaluate(`nt.context.swipe={left:'delete',right:'more'};nt.context.language='en';nt.context.theme={dark:true,base:'glass'};fire('context')`);await settle();
+  await menu('more');
+  assert.deepEqual(await evaluate('log.options.map(x=>x.label)'),['Change quadrant','Unstar','More actions','Delete task']);
+  assert.deepEqual(await evaluate('log.swipes'),[['t0','right','t0']]);
+  await evaluate(`window.decline=true`);await menu('delete');
+  assert.ok(await evaluate(`log.confirms.length===1 && !!document.querySelector('[data-id=t0]')`));
+  await evaluate(`window.decline=false;nt.context.plugin='task-order';nt.context.user='owner';
+    window.original=structuredClone(fixture.tasks[0]);nt.history=async ({batch})=>fixture.tasks.some(t=>t.id==='t0')?[]:
+    [{plugin:'task-order',user:'owner',id:'deletion',batch:7,undoes:null,undone:false,head:{task:'t0'},items:batch?[{change:'deleted'}]:undefined}];
+    nt.undo=async batch=>{log.batch=batch;fixture.tasks.unshift(original);return 8}`);
+  await menu('delete');assert.ok(await evaluate(`!document.querySelector('[data-id=t0]') && document.querySelector('#feedback').innerText.includes('Deleted')`));
+  await click(undo);assert.ok(await evaluate(`log.batch===7 && !!document.querySelector('[data-id=t0].targeted')`));
+  await evaluate(`nt.history=async()=>{throw {code:'forbidden'}}`);await menu('delete');
+  assert.ok(await evaluate(`!document.querySelector('[data-id=t0]') && document.querySelector('#feedback').hidden && log.toast.at(-1).includes('change log')`));
+
+  await call('Emulation.setTouchEmulationEnabled',{enabled:true});
+  async function pull(dx,dy,cancel=false) {
+    const {x,y}=await evaluate(`(() => {const r=document.querySelector('.tray header').getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+12}})()`);
+    const touch=(type,touchPoints)=>call('Input.dispatchTouchEvent',{type,touchPoints});
+    await touch('touchStart',[{x,y}]);await touch('touchMove',[{x:x+dx,y:y+dy}]);await settle();
+    const moved=await evaluate(`document.querySelector('.tray').classList.contains('pulling')`);
+    await touch(cancel?'touchCancel':'touchEnd',[]);await settle();
+    return moved;
+  }
+  await size(320,568);await evaluate(`fixture.tasks.find(t=>t.id==='t13').title='Long title '.repeat(60);fire('data')`);await settle();
+  await click('.tray-btn');await screenshot('grid-inbox-glass');
+  assert.ok(await evaluate(`document.documentElement.hasAttribute('data-glass') && [...document.querySelectorAll('.tray,.tray header,.tray .stack')].every(el=>el.scrollWidth<=el.clientWidth+1)`));
+  assert.ok(await pull(0,30));assert.ok(!await pull(85,65));assert.ok(await pull(0,76,true));
+  assert.ok(await evaluate(`!!window.back && !document.querySelector('.tray').style.getPropertyValue('--pull')`));
+  assert.ok(await pull(0,80));
+  assert.ok(await evaluate(`!window.back && !document.querySelector('.tray') && !document.querySelector('.board').inert && document.activeElement.matches('.tray-btn')`));
+  await size(430,932);await evaluate(`fixture.tasks=[];nt.context.language='zh';nt.context.theme={dark:false};fire('context')`);await settle();
+  await click('.tray-btn');assert.ok(await evaluate(`!!document.querySelector('.tray .empty')`));
+  await pull(0,65);assert.ok(await evaluate(`!document.querySelector('.tray')`));
+  await call('Emulation.setTouchEmulationEnabled',{enabled:false});
+  console.log('PASS: long-press assignment, star and verified deletion undo, native menu, touch pull and cancel');
 }

@@ -3,6 +3,7 @@ import { localize, navigateChoices, problem, quadrantNames, tr } from './shared'
 import { keyFor, markDone, paths, readBoard, setPin } from './store';
 import { chooseFolder, chooseSort, optionsKey, readOptions } from './filter-options';
 import { openFinished } from './finished';
+import { bindTrayPull, deletionMarker, deletionToUndo } from './phone-actions';
 import { addLabel, clearDueCache, filtersLabel, paint, phoneGrid, type Board, type View } from './view';
 import './page.css';
 import './phone-grid.css';
@@ -114,7 +115,8 @@ function draw() {
     for (const list of phoneLists()) list.scrollTop = positions.get(listKey(list)) ?? 0;
   } else if (view.narrow) shrinkTiles();
   if (grid && view.inbox) {
-    inboxBack ??= nt.ui.onBack(() => { inboxBack = undefined; view.inbox = false; draw(); }, {title:quadrantNames()[4]});
+    inboxBack ??= nt.ui.onBack(() => { inboxBack = undefined; closeTray(); }, {title:quadrantNames()[4]});
+    bindTrayPull(root.querySelector<HTMLElement>('.tray')!, () => { if (!busy) closeTray(); });
     const next = target && root.querySelector<HTMLElement>(target);
     (next && next.closest('.tray') ? next : root.querySelector<HTMLElement>('.tray [data-act=inbox]'))?.focus({preventScroll:true});
     return;
@@ -233,6 +235,12 @@ feedback.addEventListener('click', e => {
   });
 });
 
+function closeTray() {
+  view.inbox = false;
+  draw();
+  root.querySelector<HTMLElement>('.tray-btn')?.focus({preventScroll:true});
+}
+
 function zoom(q: Q | null) {
   back?.();
   back = undefined;
@@ -288,7 +296,9 @@ async function choosePlacement(id: string, inTray: boolean) {
   const result = await nt.ui.dialog('assign', {title, args:{id}});
   // The board may have refreshed while NextTodo was showing the dialog.
   if (loading) await loading;
-  const trigger = root.querySelector<HTMLButtonElement>(`.row[data-id="${CSS.escape(id)}"] .move`);
+  const row = root.querySelector<HTMLElement>(`.row[data-id="${CSS.escape(id)}"]:not(.done)`);
+  // The four small cells use the title itself as the long-press target.
+  const trigger = row?.querySelector<HTMLButtonElement>('.move') ?? row?.querySelector<HTMLButtonElement>('.row-main');
   trigger?.focus({preventScroll:true});
   if (!board || !trigger || !result || typeof result !== 'object' || Array.isArray(result)) return;
   const { q, from } = result;
@@ -300,22 +310,84 @@ async function choosePlacement(id: string, inTray: boolean) {
   if (task) await move(task, q === -1 ? undefined : q as Q);
 }
 
+async function unchanged(t: Item) {
+  const live = (await nt.data()).tasks.find(item => item.id === t.id);
+  return live && live.updated_at === t.updated_at && live.status === t.status && live.title === t.title && !!live.starred === !!t.starred;
+}
+
+async function changeStar(t: Item) {
+  const starred = !t.starred;
+  const write = (value: boolean) => commit(() => nt.apply([{op:'task.update', id:t.id, starred:value}]));
+  dismiss();
+  await write(starred);
+  const after = placement(t.id);
+  if (!after || !!after.item.starred !== starred) return nt.ui.toast(tr('未确认标星状态，请刷新后核对。','Could not confirm the star change. Check the task again.'));
+  const state = starred ? tr('已标星','Starred') : tr('已取消标星','Unstarred');
+  const location = revealItem(t.id) ? quadrantNames()[after.q] : tr('当前筛选下不可见','Hidden by the current filter');
+  message(`${state} · ${location}`, async () => {
+    if (!await unchanged(after.item)) {
+      await refresh();
+      return nt.ui.toast(tr('事项已更改，未撤销。','Task changed. Nothing undone.'));
+    }
+    await write(!starred);
+    return {id:t.id};
+  });
+}
+
+async function deleteFromGrid(t: Item) {
+  const before = await deletionMarker(nt);
+  if (!await unchanged(t)) throw {code:'conflict'};
+  dismiss();
+  await commit(() => nt.apply([{op:'task.delete', id:t.id}]));
+  if (!board || placement(t.id)) return nt.ui.toast(tr('未确认删除，请刷新后核对。','Could not confirm deletion. Check the task again.'));
+  const batch = await deletionToUndo(nt, t.id, before);
+  if (!batch) return nt.ui.toast(tr('已删除事项。可在 NextTodo 的更改记录中核对。','Task deleted. Check the change log in NextTodo.'));
+  message(`${tr('已删除','Deleted')} · ${t.title}`, async () => {
+    if (placement(t.id) || await nt.undo(batch) === null) {
+      await refresh();
+      return nt.ui.toast(tr('删除记录已变化，未撤销。','Deletion changed. Nothing undone.'));
+    }
+    await refresh();
+    return {id:t.id};
+  });
+}
+
+// A swipe may delete a task. Resolve the side when invoked, not when the menu opened.
+function moreSide() {
+  return (['left','right'] as const).find(side => nt.context.swipe?.[side] === 'more');
+}
+async function nativeMenu(t: Item, at: HTMLElement) {
+  const side = moreSide();
+  if (!side || !nt.ui.swipe) return false;
+  try { await nt.ui.swipe(t.id, side, {at}); return true; }
+  catch (error) { if ((error as {code?:string})?.code !== 'unsupported') throw error; }
+  return false;
+}
+
 async function taskActions(t: Item, at: HTMLElement): Promise<void> {
-  // swipe runs the configured action (which can be delete). Never guess the side.
-  const side = (['left','right'] as const).find(side => nt.context.swipe?.[side] === 'more');
-  if (side && nt.ui.swipe) {
-    try { return await nt.ui.swipe(t.id, side, {at}); }
-    catch (error) { if ((error as {code?:string})?.code !== 'unsupported') throw error; }
-  }
-  const action = await nt.ui.choose([
-    {value:'star', label:t.starred ? tr('取消标星','Unstar') : tr('标星','Star')},
-    {value:'delete', label:tr('删除事项','Delete task')},
-  ], {at});
-  if (action === 'star') {
+  const grid = phoneGrid(view);
+  if (!grid && await nativeMenu(t, at)) return;
+  const inTray = !!at.closest('.tray');
+  const actions = [{value:'star', label:t.starred ? tr('取消标星','Unstar') : tr('标星','Star')}];
+  if (grid && !isDone(t)) actions.unshift({value:'move', label:inTray ? tr('分配象限','Assign quadrant') : tr('调整象限','Change quadrant')});
+  if (grid && moreSide()) actions.push({value:'more', label:tr('更多操作','More actions')});
+  actions.push({value:'delete', label:tr('删除事项','Delete task')});
+  const action = await nt.ui.choose(actions, {at});
+  if (!action) return;
+  if (action === 'more') {
+    if (!at.isConnected || !await nativeMenu(t, at)) await nt.ui.toast(tr('原生菜单不可用。','Native menu unavailable.'));
+  } else if (action === 'move' && grid && !isDone(t)) {
+    await choosePlacement(t.id, inTray);
+  } else if (action === 'star') {
+    if (grid) {
+      if (!await unchanged(t)) throw {code:'conflict'};
+      return changeStar(t);
+    }
     await commit(() => nt.apply([{op:'task.update', id:t.id, starred:!t.starred}]));
   } else if (action === 'delete') {
     const title = t.title.length > 60 ? t.title.slice(0, 60) + '…' : t.title;
     if (!await nt.ui.confirm(tr(`删除事项「${title}」？`, `Delete “${title}”?`))) return;
+    if (grid) return deleteFromGrid(t);
     await commit(() => nt.apply([{op:'task.delete', id:t.id}]));
   }
 }
@@ -488,7 +560,7 @@ async function click(b: HTMLElement) {
     case 'clear-star': await clearStar(); break;
     case 'clear-folder': view.filter.folder = ''; break;
     case 'finished': return openFinished(view);
-    case 'inbox': view.inbox = !view.inbox; break;
+    case 'inbox': if (view.inbox) return closeTray(); view.inbox = true; break;
     case 'zoom': zoom(view.focus === null ? q! : null); break;
     case 'tile': {
       if (view.active === q) return;
@@ -571,8 +643,8 @@ document.addEventListener('keydown', e => {
   if (busy || dragging || e.defaultPrevented || e.isComposing || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
   if (e.key === 'Escape' && (view.inbox || view.focus !== null)) {
     e.preventDefault();
-    if (view.inbox) view.inbox = false;
-    else zoom(null);
+    if (view.inbox) return closeTray();
+    zoom(null);
     draw();
     return;
   }

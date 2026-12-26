@@ -65,7 +65,13 @@
 .phone-grid .tray-scrim {position:fixed; inset:0; z-index:3; background:color-mix(in srgb,var(--nt-text) 35%,transparent); backdrop-filter:blur(2px)}
 :root[data-nt-scheme=dark] .phone-grid .tray-scrim {background:color-mix(in srgb,var(--nt-surface) 65%,transparent)}
 #app.phone-grid .tray {position:fixed; z-index:4; inset:auto 0 0; width:100%; max-width:610px; margin:auto; max-height:78vh; max-height:78dvh; padding:0 10px max(14px,env(safe-area-inset-bottom)); border-radius:var(--radius) var(--radius) 0 0; background:linear-gradient(var(--paper),var(--paper)) var(--backing)}
-#app.phone-grid .tray header {flex:none; padding-inline:6px 0; gap:7px}
+#app.phone-grid .tray {translate:0 var(--pull,0px)}
+#app.phone-grid .tray header {flex:none; position:relative; padding:8px 0 2px 6px; gap:7px; touch-action:none; user-select:none; -webkit-user-select:none; cursor:grab}
+.phone-grid .tray header:before {content:''; position:absolute; top:5px; left:50%; width:34px; height:4px; margin-left:-17px; border-radius:4px; background:var(--nt-outline-variant); pointer-events:none}
+#app.phone-grid .tray.pulling header {cursor:grabbing}
+@media(prefers-reduced-motion:no-preference){
+  .phone-grid .tray:not(.pulling) {transition:translate .16s ease-out}
+}
 .phone-grid .tray header strong {color:var(--ink)}
 .phone-grid .tray header .badge {margin-right:auto}
 .phone-grid .tray .stack {flex:0 1 auto}
